@@ -6,7 +6,9 @@ Task: VS-002    Branch: task/VS-002    Date: 2026-12-07    Type: refactor
 `game/starship.js` is 1,932 lines, past the 1,500-line limit in `_shared/coding-standards.md`. One file that size is hard to navigate, makes every change touch the same file, and lets sections reach into each other without anyone noticing. This task splits it into modules along the section boundaries that already exist, **without changing anything the player can see or do**. It is done now, before VS-003 (wrecks and salvage), so features and refactoring never share a branch.
 
 ## Player experience
-None. Same game, same keys, same screens, same saves. `node game/starship.js` (and `--seed`, `--data-dir`, `--selftest`) work exactly as before.
+None inside the game. Same game, same keys, same screens, same saves. `node game/starship.js` (and `--seed`, `--data-dir`, `--selftest`) work exactly as before.
+
+**Added on approval (Harvey, 2026-12-07):** a double-click launcher, `Play VoidSpace.cmd`, in the workspace root, so the game no longer has to be started from a typed terminal command. It opens a console window big enough for the game, explains if Node.js is missing, passes on any arguments, and keeps the window open if the game exits with an error.
 
 ## Design details
 
@@ -58,6 +60,7 @@ All of them (moved, not changed).
 - [ ] No file in `game/` is over ~400 lines, or the build notes explain it.
 - [ ] `game/starship.js` contains only the entry point.
 - [ ] Docs updated as listed above.
+- [ ] Double-clicking `Play VoidSpace.cmd` starts the game from any current folder, and the file is stored with Windows line endings.
 
 ## Out of scope
 - Any behaviour, balance or text change, including fixes to bugs found along the way (note them for a later task instead).

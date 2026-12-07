@@ -19,5 +19,7 @@ Applies to every change in `game/`.
 - `Math.random()` in game logic. Use the seeded generator so galaxies reproduce (see `stages/01_design/references/procedural-generation.md`).
 - Mutating state inside a draw function (exception: the route cache in `mapRoutes`, which only stores a cache).
 - Logging every frame. Throttle repeating messages with `game.flags` timestamps, as asteroid and re-route messages do.
-- Growing the file without structure. Keep the section banners (`// ---- utilities`, `galaxy`, `pathing`, `game`, `UI`, `input`, `main`). If the file passes ~1,500 lines, split into modules along those banners (see `architecture.md`).
+- Mixing concerns in one module. One concern per file in `game/src/`, and dependencies only point up the module table in `architecture.md`; never `require` a module further down (that creates cycles).
+- Exporting everything. Export only what another module or the tests use.
+- Letting a module grow past ~400 lines. Split it along a real boundary, as its own refactor task.
 - Removing or weakening a self-test assertion to make a change pass.

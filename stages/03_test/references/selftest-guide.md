@@ -2,7 +2,7 @@
 
 ## What it does today
 
-`node game/starship.js --selftest` runs without a terminal, in two parts:
+`node game/starship.js --selftest` runs `game/test/selftest.js` without a terminal, in two parts. The test file `require`s the modules in `game/src/` directly, so it can reach anything a module exports:
 
 **`selftestNavigation`** (seed 12345)
 1. Basic nav refuses an over-long leg; refit to a Tactical Navigator moves the old one to cargo.

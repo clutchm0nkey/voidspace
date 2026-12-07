@@ -6,7 +6,7 @@ One job: confirm the change works and nothing else broke.
 Working (this run):
 - `../01_design/output/brief.md` (acceptance list)
 - `../02_build/output/build-notes.md`
-- `../../game/starship.js`
+- `../../game/` (the self-test is `game/test/selftest.js`)
 
 Reference (every run):
 - `references/selftest-guide.md`
