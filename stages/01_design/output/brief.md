@@ -1,6 +1,6 @@
 # Plan: VS-003 Procedural galaxy and star systems
 
-Task: VS-003    Branch: task/VS-003 (planning)    Date: 2026-12-07    Type: feature (epic)
+Task: VS-003    Branch: task/VS-003-1 (Part 1)    Status: approved 2026-12-07    Date: 2026-12-07    Type: feature (epic)
 Source: `external docs/TASK-VS-003.txt` (feature specification, 33 functional requirements, 32 acceptance criteria).
 
 ## What and why
@@ -101,7 +101,7 @@ Each part is designed, approved, built and tested through our pipeline like any 
 - Body: `{ id, kind: planet | moon | belt | ring | station, parentId, band, designation, class, size, gravity, atmosphere, temperature, hazards, deposits, biology, x, y }`. Stars: `{ id, designation, type, size, temperature, luminosity, age, stability, role }`.
 - Captain knowledge: `knowledge: { systems: { [id]: { state, charts } }, bodies: { [id]: state } }`. `charts` replaces today's single `known` grid.
 - `SAVE_VERSION` becomes 2.
-- **Old universes (version 1) cannot be converted**, because their worlds have no orbits to map onto. They stay listed in Load Universe as `made with an older version`, cannot be loaded, and can be deleted (see question 2).
+- **Old universes (version 1) cannot be converted**, because their worlds have no orbits to map onto. Decision: the new version **removes them automatically** at start-up (readable version-1 folders only; unreadable folders are left alone) and the main menu says how many were removed.
 
 ### Generation rules (Part 1)
 - Each system: seeded by `(universe seed, system id)`. Order: stars → orbit bands → assign bodies to bands (some empty) → moons and rings → belts → stations → final orbit order → designations → characteristics from zone and star → deposits.
@@ -128,7 +128,7 @@ New modules `src/systemgen.js` (stars, orbits, bodies, naming, characteristics) 
 - [ ] Undetected bodies show no details; surveying a body reveals its class details and deposits for that captain only.
 - [ ] The starting system guarantees hold over 300 seeds.
 - [ ] The same seed and generator version give an identical system.
-- [ ] A version-1 universe is listed as made by an older version, cannot be loaded, and can be deleted.
+- [ ] A version-1 universe is removed automatically at start-up; unreadable folders are left alone; the main menu reports the count.
 - [ ] All existing VS-001 behaviour still passes (menus, saves, death, new captain, options, controls).
 
 ### Out of scope for Part 1
@@ -138,8 +138,8 @@ Galaxy and sector maps, factions, Shift travel and fuel (Part 2). Anomalies and 
 - **"VS-003 Wrecks and salvage" is absorbed into Part 3.** Dead captains' wrecks become Wreckage anomalies, using the wreck data VS-001 already stores.
 - The spec's suggested future tasks (VS-004 diplomacy to VS-014 scanning equipment) keep their numbers if the parts use `VS-003-N` branches (question 1).
 
-## Open questions for Harvey
-1. **Branch numbering:** use `task/VS-003-1` … `task/VS-003-4` for the parts (recommended: keeps the spec's VS-004 to VS-014 numbers intact; the git skill gets a one-line update to allow a part suffix), or take the next free numbers `VS-003` to `VS-006`?
-2. **Old universes:** version-1 universes can't be converted. OK to keep them listed as "made with an older version", deletable but not loadable (recommended), or remove them automatically?
-3. **Shift Fuel crafting:** OK with a single fixed station-refinery recipe as a stand-in until real crafting (VS-010)?
-4. **Wrecks and salvage** folded into Part 3 as Wreckage anomalies: agreed?
+## Decisions (Harvey, 2026-12-07)
+1. Branches: `task/VS-003-1` … `task/VS-003-4` (recommendation accepted).
+2. Old universes: removed automatically by the new version.
+3. Shift Fuel crafting: single fixed station-refinery recipe is OK.
+4. Wrecks and salvage: folded into Part 3 as Wreckage anomalies.

@@ -20,7 +20,7 @@ You plot waypoints and the ship flies itself. Module quality decides how well. N
 | Sensors | `sensor_array` vs `deep_scanner` | Reveal radius, nebula sight |
 | Shield | `deflector` | Asteroid damage absorbed |
 | Utility | `fuel_scoop` vs `aux_tank` | Fuel from stars vs capacity |
-| Economy | `price`, `upgradeCost`, `buyPrice`, survey pay 60cr, fuel 2cr, hull 3cr | Credits pacing |
+| Economy | `price`, `upgradeCost`, `buyPrice`, survey pay by body (`CLASS_INFO.survey` in `systemgen.js`: barren 40, ice 50, belt 50, most rocky worlds 60–70, gas giant and oceanic 90, habitable 120, artificial and exotic 150, moons 40; first survey in the universe only), fuel 2cr, hull 3cr | Credits pacing |
 
 Failure states: hull 0 (game over), fuel 0 (adrift, emergency tow 150cr), power deficit (engines stall).
 
@@ -28,7 +28,7 @@ Failure states: hull 0 (game over), fuel 0 (adrift, emergency tow 150cr), power 
 
 1. Does the new option make an existing one strictly worse? If yes, give the old one a niche or cut it.
 2. What does it cost in credits, power and fuel? Free power is a red flag.
-3. How many survey runs does it take to afford? (One survey = 60cr.) A Mk1 upgrade should be a few runs, not dozens.
+3. How many survey runs does it take to afford? (A typical survey is 40–90cr; a start system holds about 6–15 surveyable bodies.) A Mk1 upgrade should be a few runs, not dozens.
 4. Can the player get stuck with no way forward? There must always be a recovery path (as the tow is for fuel).
 5. Is it visible? The player must be able to see the number that matters (HUD, slot panel, map side panel).
 

@@ -1,24 +1,40 @@
 # Skill: procedural generation
 
-## How the galaxy is made (`genGalaxy(seed)`)
+## How a universe's world is made (VS-003)
 
-- **Seeded RNG:** `mulberry32(seed)` returns a function giving 0..1. Helpers `ri(a, b)` (integer range) and `pick(arr)`.
-- **Grid:** 120 x 60 (`MW`, `MH`), tiles in a `Uint8Array`, fog of war in `known`.
-- **Blobs by random walk:** `blob(type, count, size)` drops a seed point and walks it randomly, painting tiles. 6 nebulae of 260 steps, 14 asteroid fields of 60.
-- **Spaced placement with retries:** up to 26 stars at least 10 apart (`farFrom`), each with 0–3 planets at distance 3–5; up to 10 stations away from stars and each other. Each loop has an attempt cap (3000 / 4000) so it always terminates.
-- **Names from syllables:** 2–3 entries of `SYL`, capitalised; planets get Roman numerals.
-- **Start:** the station nearest the centre.
+`genWorld(seed)` in `src/world.js` builds the hierarchy **galaxy → sector → system**. In Part 1 that is a 1 x 1 galaxy with one sector and one system, the start. The result is stored in the save (`universe.world.galaxy`) and **never regenerated**; the flight grid is rebuilt from the stored data by `buildGrid(system)`.
+
+`genSystem(seed, id, name, opts)` in `src/systemgen.js` makes one star system as pure data, in this order:
+
+1. **Stars.** Configuration: single 60%, close binary 15% (`AB` at the centre), wide binary 15% (`A` + distant `B`), trinary 8% (`AB` + `C`), quaternary 2% (`AB` + `CD`). Each star has type (O B A F G K M, white dwarf D, neutron N, weighted to red dwarfs), size, temperature, luminosity, age, stability and role.
+2. **Orbit bands** around the primary group: 4–10 (4–6 with a companion). Ellipses twice as wide as tall (terminal cells are tall), radii strictly increasing. Distance `au = 0.3 · 1.5^k`; zone from luminosity: inner `< 0.9·√L`, habitable `≤ 1.6·√L`, outer beyond.
+3. **Companion group** on a wide outer orbit with 2 small bands of its own (S-type orbits).
+4. **Band contents:** belt (primary only, never band 1, max 2, never on neighbouring bands), planet, or empty.
+5. **Belts first:** thick rings (`|r − ry| ≤ 0.8`) with 3 gaps of 0.35 rad. Everything else keeps out of belts.
+6. **Planets** on their band at a random angle, retried (capped) until at least 2 cells from other objects and 3 from stars. Class weighted by zone (`ZONE_CLASSES`; gas giants only from band 3 outwards); Artificial and Exotic 2% each. Characteristics from class and zone (`CLASS_INFO`): size, gravity, temperature `278·L^¼/√au − 273 + heat`, atmosphere, hazards (+ radiation in the inner zone), ice (below −20 C), biology, rings, deposits (`rollDeposits`), survey value.
+7. **Moons** at fixed offsets beside their planet (gas giant 1–4, others 0–2 or 0–1).
+8. **Stations** (start system 2, others 0–2) beside a planet, or on an empty band. Each has a 4-item shop.
+9. **Nebula patches** in about 15% of systems (random walks, drawn when the grid is built).
+10. **Designations last**, once orbit order is final: `Name A I`, `Name AB II`, `Name B I`, moons `Name A III a`, belts `Name Belt I`.
+
+**Start guarantees** (`startReady`): at least 2 stations, 4 surveyable bodies, an asteroid belt and a gas giant with exotic gases. `genWorld` re-rolls the start system (attempt 0, 1, 2…, capped at 500) until they hold.
+
+**Seeds:** a system's seed mixes the universe seed, a hash of the system id and the attempt number (`systemSeed` in `world.js`).
+
+**Names from syllables:** 2–3 entries of `SYL` in `galaxy.js`, capitalised.
 
 ## Rules
 
-- **Same seed, same galaxy.** Use only the seeded `rnd`/`ri`/`pick` inside generation. `Math.random()` is allowed only to choose a new seed in `main()`.
-- **Order matters.** Adding a new random call early changes every later result for every seed. Add new generation steps at the end of `genGalaxy`, or accept that existing seeds change and say so in the brief.
+- **Same seed and `SYSTEM_GEN_VERSION`, same system.** Use only the seeded `rnd`/`ri`/`pick`/`weighted` inside generation. `Math.random()` is allowed only to choose a new seed in `main()`.
+- **Any change to generation output bumps `SYSTEM_GEN_VERSION`.** Stored systems keep the version that made them, so old universes stay as they were.
+- **Order matters.** Adding a random call early changes every later result. Add steps at the end of their phase, and bump the version.
 - **Always cap retry loops.** Never `while (!placed)`.
-- **Guarantee playability.** After generation there must be a start station and reachable stations. If a feature can block routes (e.g. more asteroids), check it on several seeds.
-- **Placement order sets priority.** Later placement overwrites earlier tiles; important features go last or check `free()`.
+- **Guarantee playability, then prove it on 300 seeds.** `test/systemstest.js` sweeps 300 start systems and 300 free systems for every structural rule (parentage, numerals, zones, one object per cell, planets on their tracks, belt gaps passable).
+- **Designations never change** after generation. Knowledge changes what a captain *sees*, never the name.
 
 ## Bad practices
 
 - Generation that depends on frame timing or the player's actions.
 - Unbounded loops looking for "a valid spot".
 - Hand-placing content in one seed and assuming it exists elsewhere.
+- Regenerating a stored system "to fix it": that silently changes a player's world.

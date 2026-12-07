@@ -4,10 +4,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { MW, MH } = require('./galaxy');
-const { buildGalaxy, syncWorld, captainOf, nearestPlace, log } = require('./sim');
+const { enterSystem, captainOf, nearestPlace, log } = require('./sim');
 
 // <dataDir>/settings.json and <dataDir>/saves/<universe-folder>/universe.json (+ universe.prev.json).
-const SAVE_VERSION = 1;
+// 2 = VS-003 star systems. Version-1 universes have no orbits to convert: removeOldUniverses deletes them.
+const SAVE_VERSION = 2;
 
 const DEFAULT_SETTINGS = { version: 1, autosaveOnDock: true };
 
@@ -54,7 +55,6 @@ function folderPath(dataDir, folder) {
 }
 
 function serializeUniverse(game, savedAt) {
-  syncWorld(game);
   const { universe, ship, g } = game, cap = captainOf(game), alive = cap && cap.status === 'active';
   const u = { ...universe };
   delete u.folder; // the folder is where the file lives, not part of it
@@ -67,8 +67,13 @@ function serializeUniverse(game, savedAt) {
     universe: u,
     captain: alive ? {
       id: cap.id, time: game.time, log: game.log,
-      known: Buffer.from(g.known.buffer, g.known.byteOffset, g.known.byteLength).toString('base64'),
-      ship: { ...ship, docked: ship.docked ? g.stations.indexOf(ship.docked) : -1 },
+      systemId: game.systemId,
+      knowledge: {
+        surveyed: game.knowledge.surveyed.slice(),
+        systems: Object.fromEntries(Object.entries(game.knowledge.systems).map(([id, k]) =>
+          [id, { orbits: k.orbits, charts: Buffer.from(k.charts.buffer, k.charts.byteOffset, k.charts.byteLength).toString('base64') }])),
+      },
+      ship: { ...ship, docked: ship.docked ? ship.docked.id : null },
     } : null,
   };
 }
@@ -84,6 +89,7 @@ function saveUniverse(dataDir, game, now = Date.now()) {
 
 function readSave(dataDir, folder) {
   const data = JSON.parse(fs.readFileSync(path.join(folderPath(dataDir, folder), 'universe.json'), 'utf8'));
+  if (data && typeof data.version === 'number' && data.version < SAVE_VERSION && data.universe) throw new Error(`older version (${data.version})`);
   if (!data || data.version !== SAVE_VERSION || !data.universe || !data.meta) throw new Error('unknown save format');
   return data;
 }
@@ -99,14 +105,19 @@ function gameFromSave(data, folder) {
   if (!data.captain) return null;
   const universe = universeFromSave(data, folder), c = data.captain;
   if (!universe.registry.some((r) => r.id === c.id && r.status === 'active')) return null;
-  const g = buildGalaxy(universe);
-  const known = Buffer.from(c.known, 'base64');
-  if (known.length !== MW * MH) throw new Error('star charts are damaged');
-  g.known.set(known);
+  const systems = {};
+  for (const [id, k] of Object.entries(c.knowledge.systems)) {
+    const charts = Buffer.from(k.charts, 'base64');
+    if (charts.length !== MW * MH) throw new Error('star charts are damaged');
+    systems[id] = { orbits: k.orbits, charts: new Uint8Array(charts) };
+  }
+  const game = { seed: universe.seed, universe, captainId: c.id, systemId: null, g: null, ship: null, log: c.log || [],
+    time: c.time || 0, over: false, flags: {}, pending: {}, knowledge: { systems, surveyed: c.knowledge.surveyed.slice() } };
+  const g = enterSystem(game, c.systemId);
   const ship = JSON.parse(JSON.stringify(c.ship));
-  ship.docked = ship.docked >= 0 ? g.stations[ship.docked] : null;
-  return { seed: universe.seed, universe, captainId: c.id, g, ship, log: c.log || [], time: c.time || 0,
-    over: false, flags: {}, pending: {} };
+  ship.docked = ship.docked ? g.stations.find((s) => s.id === ship.docked) || null : null;
+  game.ship = ship;
+  return game;
 }
 
 function loadUniverse(dataDir, folder) { return gameFromSave(readSave(dataDir, folder), folder); }
@@ -125,9 +136,20 @@ function listUniverses(dataDir) {
   return out.sort((a, b) => (b.meta ? b.meta.savedAt : '').localeCompare(a.meta ? a.meta.savedAt : ''));
 }
 
+// Universes saved by an older version (readable, version < SAVE_VERSION) are deleted.
+// Unreadable folders are left alone: they may be a player's damaged save worth recovering.
+function removeOldUniverses(dataDir) {
+  let removed = 0;
+  for (const u of listUniverses(dataDir)) {
+    if (!u.error || !u.error.startsWith('older version')) continue;
+    if (!deleteUniverse(dataDir, u.folder)) removed++;
+  }
+  return removed;
+}
+
 function deleteUniverse(dataDir, folder) {
   try { fs.rmSync(folderPath(dataDir, folder), { recursive: true, force: true }); return null; } catch (e) { return e.message; }
 }
 
 module.exports = { defaultDataDir, loadSettings, saveSettings, serializeUniverse, saveUniverse, readSave,
-  universeFromSave, gameFromSave, loadUniverse, listUniverses, deleteUniverse };
+  universeFromSave, gameFromSave, loadUniverse, listUniverses, deleteUniverse, removeOldUniverses };

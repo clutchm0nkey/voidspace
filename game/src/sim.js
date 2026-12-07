@@ -3,33 +3,40 @@
 // Never touches the disk: asks the app to save through game.pending.
 const { mulberry32, SQ2, S } = require('./util');
 const { SLOTS, SLOT_LABEL, MAX_LEVEL, CATALOG, mod, upgradeCost, buyPrice, shipStats } = require('./catalog');
-const { T, inb, idx, randomName, SHIP_PREFIX, genGalaxy, nearStar } = require('./galaxy');
+const { T, inb, idx, randomName, SHIP_PREFIX, nearStar } = require('./galaxy');
+const { genWorld, findSystem, buildGrid, baseCharts } = require('./world');
 const { astar, planRoute, routeEstimate } = require('./pathing');
 
-// A universe is a galaxy (seed) plus everything that changed in it. It outlives
-// its captains. While playing, surveyed planets and station stock live on the
-// galaxy objects in game.g; syncWorld() copies them into universe.world.
+// A universe is a generated world (galaxy -> sectors -> systems) plus everything that has
+// happened in it. It outlives its captains. Stations in game.g are the stored world objects,
+// so their stock changes the world directly; first surveys are recorded in world.surveyed.
 function newUniverse(seed, name) {
   return { name, folder: null, seed, time: 0, nextCaptainId: 1, registry: [],
-    world: { surveyed: {}, shops: null, wrecks: [], history: [] } };
+    world: { galaxy: genWorld(seed), surveyed: {}, wrecks: [], history: [] } };
 }
 
-// The galaxy as this universe has left it: regenerated from the seed, then the world applied.
-function buildGalaxy(universe) {
-  const g = genGalaxy(universe.seed);
-  for (const [k, v] of Object.entries(universe.world.surveyed)) {
-    const p = g.pois.get(Number(k));
-    if (p && p.type === T.PLANET) p.surveyed = v;
-  }
-  if (universe.world.shops) g.stations.forEach((s, i) => { if (universe.world.shops[i]) s.shop = universe.world.shops[i].map((it) => ({ ...it })); });
+// The flight grid of one system, with this captain's charts of it (charted on first visit).
+function enterSystem(game, systemId) {
+  const sys = findSystem(game.universe.world.galaxy, systemId);
+  const g = buildGrid(sys);
+  const k = game.knowledge.systems[systemId] || (game.knowledge.systems[systemId] = { charts: baseCharts(g), orbits: true });
+  g.known = k.charts;
+  game.systemId = systemId;
+  game.g = g;
   return g;
 }
 
-function syncWorld(game) {
-  const w = game.universe.world, surveyed = {};
-  for (const [k, p] of game.g.pois) if (p.type === T.PLANET && p.surveyed) surveyed[k] = p.surveyed;
-  w.surveyed = surveyed;
-  w.shops = game.g.stations.map((s) => s.shop.map((it) => ({ ...it })));
+// What a captain knows about a body: 'unknown' (never seen), 'detected' (seen on the charts),
+// 'surveyed' (flown onto it: full details and deposits). A belt is detected once any rock is seen.
+function bodyKnowledge(game, body) {
+  if (game.knowledge.surveyed.includes(body.id)) return 'surveyed';
+  const g = game.g;
+  if (body.kind === 'belt') {
+    const k = g.system.bodies.filter((b) => b.kind === 'belt').indexOf(body);
+    for (let i = 0; i < g.beltOf.length; i++) if (g.beltOf[i] === k && g.known[i]) return 'detected';
+    return 'unknown';
+  }
+  return g.known[idx(body.x, body.y)] ? 'detected' : 'unknown';
 }
 
 function history(universe, type, text, captainId = null) {
@@ -38,14 +45,16 @@ function history(universe, type, text, captainId = null) {
 
 // A fresh captain and ship at the universe's start station, with blank charts.
 function newCaptainGame(universe, captainName) {
-  const g = buildGalaxy(universe);
   const id = universe.nextCaptainId++;
   const nameRnd = mulberry32((universe.seed + id * 7919) >>> 0);
   const shipName = `${SHIP_PREFIX[Math.floor(nameRnd() * SHIP_PREFIX.length)]} ${randomName(nameRnd)}`;
   universe.registry.push({ id, name: captainName, shipName, startedAt: universe.time, endedAt: null, status: 'active',
     death: null, final: null, record: {} });
+  const game = { seed: universe.seed, universe, captainId: id, systemId: null, g: null, ship: null, log: [], time: 0,
+    over: false, flags: {}, pending: {}, knowledge: { systems: {}, surveyed: [] } };
+  const g = enterSystem(game, universe.world.galaxy.start.systemId);
   const ship = {
-    x: g.start.x, y: g.start.y, hull: 100, maxHull: 100, fuel: 70, credits: 400, surveys: 0,
+    x: g.start.x, y: g.start.y, hull: 100, maxHull: 100, fuel: 70, credits: 400, surveys: 0, surveyValue: 0,
     slots: { engine: mod('ion_drive'), reactor: mod('fission'), nav: mod('nav_basic'), sensors: mod('sensor_array'), shield: null, utility: mod('fuel_scoop') },
     cargo: [mod('fusion_thruster'), mod('deflector')],
     plan: [],        // waypoints being plotted on the map
@@ -53,7 +62,7 @@ function newCaptainGame(universe, captainName) {
     progress: 0,
     docked: g.start,
   };
-  const game = { seed: universe.seed, universe, captainId: id, g, ship, log: [], time: 0, over: false, flags: {}, pending: {} };
+  game.ship = ship;
   reveal(game);
   history(universe, 'command', `Capt. ${captainName} takes command of the ${shipName} at ${g.start.name}.`, id);
   log(game, `Welcome aboard the ${shipName}, Capt. ${captainName}. Docked at ${g.start.name}.`, S.bcyan);
@@ -80,7 +89,7 @@ function captainLost(game, cause) {
   ship.course = null;
   Object.assign(cap, { status: 'dead', endedAt: universe.time, death: { cause, x: ship.x, y: ship.y, near },
     final: { credits: ship.credits, surveys: ship.surveys } });
-  universe.world.wrecks.push({ x: ship.x, y: ship.y, captainId: cap.id, captainName: cap.name, shipName: cap.shipName,
+  universe.world.wrecks.push({ systemId: game.systemId, x: ship.x, y: ship.y, captainId: cap.id, captainName: cap.name, shipName: cap.shipName,
     time: universe.time, modules: SLOTS.map((s) => ship.slots[s]).filter(Boolean).map((m) => ({ ...m })),
     cargo: ship.cargo.map((m) => ({ ...m })), credits: ship.credits, salvaged: false });
   history(universe, 'lost', `The ${cap.shipName} was destroyed near ${near} (${cause}). Capt. ${cap.name} was lost.`, cap.id);
@@ -152,10 +161,11 @@ function dock(game, stn) {
   game.pending.dockSave = true; // the app autosaves if the player enabled it
   log(game, `Docked at ${stn.name}.`, S.bmagenta);
   if (ship.surveys) {
-    const pay = ship.surveys * 60;
+    const pay = ship.surveyValue;
     ship.credits += pay;
-    log(game, `Sold ${ship.surveys} planetary survey(s) for ${pay}cr.`, S.bgreen);
+    log(game, `Sold ${ship.surveys} survey(s) for ${pay}cr.`, S.bgreen);
     ship.surveys = 0;
+    ship.surveyValue = 0;
   }
 }
 
@@ -171,24 +181,34 @@ function enterCell(game, st) {
       game.flags.rockLog = game.time;
     }
     if (ship.hull <= 0) return captainLost(game, 'asteroid impact');
+    const belt = g.system.bodies.filter((b) => b.kind === 'belt')[g.beltOf[idx(ship.x, ship.y)]];
+    if (belt) survey(game, belt);
   }
   const p = poiAt(game, ship.x, ship.y);
-  if (p && p.type === T.PLANET) {
-    if (!p.surveyed) {
-      p.surveyed = { by: game.captainId, time: Math.round(game.universe.time * 10) / 10 };
-      ship.surveys++;
-      history(game.universe, 'survey', `Capt. ${captainOf(game).name} made the first survey of ${p.name}.`, game.captainId);
-      log(game, `Surveyed ${p.name}. Sell survey data at any station.`, S.bgreen);
-    } else if (p.surveyed.by !== game.captainId && game.flags.lastSurveyMsg !== p) {
-      const by = game.universe.registry.find((c) => c.id === p.surveyed.by);
-      log(game, `${p.name} was already surveyed by Capt. ${by ? by.name : 'unknown'}. No data to sell.`, S.gray);
-    }
-    game.flags.lastSurveyMsg = p;
-  }
+  if (p && p.body) survey(game, p.body);
   const c = ship.course;
   if (c && c.waypoints.length && c.waypoints[0].x === ship.x && c.waypoints[0].y === ship.y) {
     c.waypoints.shift();
     if (c.waypoints.length) log(game, `Waypoint reached. ${c.waypoints.length} to go.`, S.green);
+  }
+}
+
+// Flying onto a planet or moon surveys it for this captain. Only the first survey in the
+// universe has data worth selling; its value depends on the body.
+function survey(game, body) {
+  const { ship, universe } = game, k = game.knowledge;
+  if (k.surveyed.includes(body.id)) return;
+  k.surveyed.push(body.id);
+  const first = universe.world.surveyed[body.id];
+  if (!first) {
+    universe.world.surveyed[body.id] = { by: game.captainId, time: Math.round(universe.time * 10) / 10 };
+    ship.surveys++;
+    ship.surveyValue += body.surveyValue;
+    history(universe, 'survey', `Capt. ${captainOf(game).name} made the first survey of ${body.designation}.`, game.captainId);
+    log(game, `Surveyed ${body.designation} (${body.class}). Data worth ${body.surveyValue}cr at any station.`, S.bgreen);
+  } else {
+    const by = universe.registry.find((c) => c.id === first.by);
+    log(game, `Surveyed ${body.designation}. First survey was Capt. ${by ? by.name : 'unknown'}'s: no data to sell.`, S.gray);
   }
 }
 
@@ -339,6 +359,6 @@ function emergencyTow(game) {
   reveal(game);
 }
 
-module.exports = { buildGalaxy, syncWorld, newCaptainGame, newGame, captainOf, nearestPlace, captainLost,
+module.exports = { enterSystem, bodyKnowledge, survey, newCaptainGame, newGame, captainOf, nearestPlace, captainLost,
   log, poiAt, addWaypoint, engage, allStop, dock, enterCell, update, refuel, repair, upgrade, buy, sell,
   install, emergencyTow };

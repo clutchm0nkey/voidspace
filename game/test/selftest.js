@@ -15,6 +15,7 @@ const { OPTIONS, NAME_MAX, newState, continueTarget, mainItemEnabled, enterGame,
   tick } = require('../src/menus');
 const { render } = require('../src/render');
 const { handleKey } = require('../src/input');
+const { selftestSystems } = require('./systemstest');
 
 // Headless check. Everything that touches disk uses a temp folder.
 function selftest() {
@@ -34,6 +35,7 @@ function selftest() {
   try {
     selftestNavigation();
     selftestShell(tmp);
+    selftestSystems(tmp);
     assert(snapshot(defaultDataDir()) === realBefore, 'self-test did not touch the real save folder');
     ok = true;
   } catch (e) {
@@ -54,8 +56,9 @@ function selftestNavigation() {
   const target = game.g.stations.filter((s) => s !== game.g.start)
     .sort((a, b) => Math.hypot(a.x - ship.x, a.y - ship.y) - Math.hypot(b.x - ship.x, b.y - ship.y))[0];
 
-  const far = game.g.stations.slice().sort((a, b) => Math.hypot(b.x - ship.x, b.y - ship.y) - Math.hypot(a.x - ship.x, a.y - ship.y))[0];
-  assert(addWaypoint(game, far.x, far.y) !== null, 'basic nav rejects a leg beyond its range');
+  let far = null;
+  game.g.tiles.forEach((t, i) => { if (t === T.ORBIT && (!far || Math.hypot(i % MW - ship.x, ((i / MW) | 0) - ship.y) > Math.hypot(far.x - ship.x, far.y - ship.y))) far = { x: i % MW, y: (i / MW) | 0 }; });
+  assert(Math.hypot(far.x - ship.x, far.y - ship.y) > shipStats(ship).range && addWaypoint(game, far.x, far.y) !== null, 'basic nav rejects a leg beyond its range');
 
   ship.cargo.push(mod('nav_tactical', 3));
   install(game, 'nav', ship.cargo.length - 1);
@@ -160,7 +163,8 @@ function selftestShell(tmp) {
   const pl = planets(game.g)[0];
   ship.docked = null; ship.x = pl.x; ship.y = pl.y;
   enterCell(game, shipStats(ship));
-  assert(pl.surveyed && pl.surveyed.by === game.captainId && ship.surveys === 1, 'first survey is credited to the captain');
+  const first = game.universe.world.surveyed[pl.id];
+  assert(first && first.by === game.captainId && ship.surveys === 1 && ship.surveyValue === pl.body.surveyValue, 'first survey is credited to the captain');
   let wpSet = false;
   for (let dx = 3; dx <= 10 && !wpSet; dx++) for (const sy of [0, 2, -2]) if (!wpSet && addWaypoint(game, pl.x + dx, clamp(pl.y + sy, 0, MH - 1)) === null) wpSet = true;
   for (let dx = -3; dx >= -10 && !wpSet; dx--) if (addWaypoint(game, pl.x + dx, pl.y) === null) wpSet = true;
@@ -271,7 +275,7 @@ function selftestShell(tmp) {
   assert(dg.over && rex.status === 'dead' && rex.death.cause === 'asteroid impact' && rex.death.near && rex.death.x === rock.x,
     `captain marked dead with cause and place (near ${rex.death.near})`);
   const wreck = dg.universe.world.wrecks[0];
-  assert(wreck && wreck.x === rock.x && wreck.y === rock.y && wreck.shipName === rex.shipName && wreck.modules.length > 0, 'a wreck is stored where the ship died');
+  assert(wreck && wreck.systemId === dg.systemId && wreck.x === rock.x && wreck.y === rock.y && wreck.shipName === rex.shipName && wreck.modules.length > 0, 'a wreck is stored where the ship died');
   assert(dg.universe.world.history.some((h) => h.type === 'lost' && h.captainId === rex.id), 'the loss is written into history');
   const deadSave = readSave(d2, 'belmon-reach');
   assert(deadSave.meta.captain === null && deadSave.meta.lost === 1, 'death is saved immediately, even with autosave off');
@@ -288,7 +292,7 @@ function selftestShell(tmp) {
   const npl = ng.g.pois.get(idx(dpl.x, dpl.y));
   ng.ship.docked = null; ng.ship.x = npl.x; ng.ship.y = npl.y;
   enterCell(ng, shipStats(ng.ship));
-  assert(npl.surveyed.by === rex.id && ng.ship.surveys === 0, 'a planet surveyed by the dead captain stays surveyed and pays nothing');
+  assert(ng.universe.world.surveyed[npl.id].by === rex.id && ng.ship.surveys === 0 && ng.knowledge.surveyed.includes(npl.id), 'a planet surveyed by the dead captain stays surveyed and pays nothing');
   doSave(sd, null);
   const reloaded = loadUniverse(d2, 'belmon-reach');
   const regs = reloaded.universe.registry;
@@ -345,7 +349,8 @@ function selftestShell(tmp) {
   const contexts = {
     bridge: [['Bridge', 'Docked', 'Any game view'], (k) => { k.game.ship.docked = null; }],
     docked: [['Bridge', 'Docked', 'Any game view'], () => {}],
-    map: [['Nav map', 'Any game view'], (k) => { k.ui.view = 'map'; k.ui.cursor = { x: k.game.ship.x + 2, y: k.game.ship.y }; }],
+    map: [['System map', 'Any game view'], (k) => { k.ui.view = 'map'; k.ui.cursor = { x: k.game.ship.x + 2, y: k.game.ship.y }; }],
+    system: [['System listing', 'Any game view'], (k) => { k.ui.view = 'system'; }],
     list: [['Market and refit lists', 'Any game view'], (k) => { k.ui.mode = 'shop'; }],
   };
   const undocumented = [];
@@ -368,7 +373,7 @@ function selftestShell(tmp) {
   for (const [label, text, must] of screens) {
     assert(text.includes(must) && text.split('\n').length === 24 && text.split('\n').every((l) => l.length <= 80), `${label} renders at 80x24`);
   }
-  const long = ['bridge', 'docked', 'map', 'list', 'options', 'over', 'menu', 'universes', 'entry', 'controls'].filter((cx) => helpLine(cx).length > 78);
+  const long = ['bridge', 'docked', 'map', 'system', 'list', 'options', 'over', 'menu', 'universes', 'entry', 'controls'].filter((cx) => helpLine(cx).length > 78);
   assert(!long.length, 'every help line fits in 80 columns' + (long.length ? ': ' + long.join(' ') : ''));
 }
 

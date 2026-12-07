@@ -4,7 +4,7 @@
 
 - 8-direction grid search. Straight step costs 1, diagonal √2, each multiplied by the cost of the cell entered.
 - **Heuristic:** octile distance `max(dx,dy) + (√2-1)*min(dx,dy)`. It never overestimates when every cell costs at least 1, so paths are optimal. Keep every cell cost ≥ 1 or the heuristic stops being safe.
-- **Cell costs:** basic nav = 1 everywhere (flies straight through rocks). Smart nav: asteroid 8, nebula 2.5, uncharted 1.2, else 1.
+- **Cell costs:** basic nav = 1 everywhere (flies straight through rocks). Smart nav: asteroid 8, nebula 2.5, uncharted 1.2, else 1. Orbit tracks (`T.ORBIT`, VS-003) are open space: cost 1 for both navs, and charted from the start.
 - **Stars are walls.** A target inside a star returns `null`.
 - **Data structures:** binary min-heap of `[f, index]`, flat typed arrays for g-scores, came-from and closed set. Stale heap entries are skipped by the `closed` check (lazy deletion).
 - Returns the path from start (excluded) to target (included), or `null`.
