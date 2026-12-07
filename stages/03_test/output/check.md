@@ -1,7 +1,18 @@
 pass
 
-VS-001 test run 2026-12-07 11:55: node game/starship.js --selftest, exit code 0, 81 checks.
-Seed sweep: galaxy generation compared with develop (328d657) for 50 seeds: 0 differences, so existing seeds and saves stay valid.
+VS-002 test run 2026-12-07 13:55
+
+| Acceptance item | Result |
+|---|---|
+| Self-test passes with the same checks as before (now game/test/selftest.js) | exit 0, 81 checks, identical list and results to the pre-split game |
+| Identical behaviour: scripted session, frame by frame | 255 of 255 frames identical (text and colours); key results identical; settings.json, universe.json and universe.prev.json byte-identical |
+| Galaxy generation identical | 50 seeds compared with the pre-split game: 0 differences |
+| Pre-split save loads in the split game | a save written by the pre-split game loads, and re-saving it gives an identical file |
+| Every module loads on its own; no circular requires | all 12 modules and the test load alone; no require points down the order |
+| No file over ~400 lines | largest: test/selftest.js 375, src/sim.js 344 |
+| starship.js is only the entry point | 64 lines: command line, terminal setup, loop |
+| Docs updated | see stages/02_build/output/build-notes.md |
+| Launcher works from any folder; CRLF | run from C:\ with --selftest: SELFTEST OK; .gitattributes forces CRLF for *.cmd |
 
 ```
 ok   basic nav rejects a leg beyond its range

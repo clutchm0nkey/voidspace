@@ -1,12 +1,13 @@
 # VoidSpace
 
-VoidSpace develops VOIDWRIGHT, an ASCII starship game for the terminal (Node.js, no dependencies). What leaves this workspace is a playable, self-tested `game/starship.js`.
+VoidSpace develops VOIDWRIGHT, an ASCII starship game for the terminal (Node.js, no dependencies). What leaves this workspace is a playable, self-tested game in `game/`.
 
 ## Where things live
 
 | Path | What it holds |
 |---|---|
-| `game/` | The product: the game source. Run `node game/starship.js`. |
+| `Play VoidSpace.cmd` | Double-click to play (Windows). |
+| `game/` | The product: `starship.js` (entry), `src/` (modules), `test/selftest.js`. Run `node game/starship.js`. |
 | `stages/` | The pipeline every change goes through: 01_design → 02_build → 03_test. |
 | `_shared/` | Rules every stage follows: coding standards, architecture, the skills map. |
 | `_templates/` | Blank starters. A new change starts as a copy of `feature-brief.md`. |

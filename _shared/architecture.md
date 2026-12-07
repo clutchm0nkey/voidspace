@@ -1,21 +1,35 @@
-# Architecture of game/starship.js
+# Architecture of the game (`game/`)
 
-One file, sections in this order. Find code by function name, not line number.
+```
+Play VoidSpace.cmd     double-click launcher (Windows): runs game/starship.js in a console window
+game/
+  starship.js          entry point only: command line, terminal setup, the 50 ms loop (main)
+  src/                 the game, one concern per module
+  test/selftest.js     headless self-test (node game/starship.js --selftest)
+```
 
-| Section | Key names | Responsibility |
+## Modules, in dependency order
+
+A module may only `require` modules **above** it in this table. No cycles. Find code by function name.
+
+| File | Key names | Responsibility |
 |---|---|---|
-| utilities | `mulberry32`, `clamp`, `S` (ANSI styles) | Seeded RNG, helpers |
-| screen | `Screen` (`put`, `toAnsi`, `toPlain`) | Off-screen character buffer |
-| modules | `SLOTS`, `CATALOG`, `shipStats` | Ship equipment and derived stats |
-| galaxy | `T`, `TILE`, `randomName`, `genGalaxy`, `nearStar` | World data and generation |
-| pathing | `astar`, `planRoute`, `routeEstimate` | Navigation |
-| game | `newUniverse`, `buildGalaxy`, `syncWorld`, `newCaptainGame`, `newGame`, `captainLost`, `update`, `engage`, `enterCell`, `rerouteIfHazard`, station services | Rules and simulation |
-| saves | `saveUniverse`, `readSave`, `gameFromSave`, `universeFromSave`, `loadUniverse`, `listUniverses`, `deleteUniverse`, `loadSettings`, `saveSettings` | Disk: universes and settings |
-| UI | `drawHud`, `drawBridge`, `drawMap` | Read-only drawing of the game views |
-| controls | `CONTROLS`, `helpLine`, `controlsLines` | The one list of keys (controls screen + help line) |
-| app & menus | `newState`, `openMainMenu`, `enterGame`, `tick`, `processPending`, `startNewUniverse`, `recruitCaptain`, `playUniverse`, `draw*` menus, `render` | Screens above the game |
-| input | `handleKey` → `handleConfirm`, `handleEntry`, `handleControls`, `handleMenu`, `handleOptions`, `handleGameKey` | Key → action, per screen, overlay, view and mode |
-| main | `main`, `selftest`, `selftestNavigation`, `selftestShell` | Terminal setup, loop, headless test |
+| `src/util.js` | `mulberry32`, `clamp`, `SQ2`, `E`, `S`, `fit` | Seeded RNG, maths helpers, ANSI styles, text fitting |
+| `src/screen.js` | `Screen` (`put`, `toAnsi`, `toPlain`) | Off-screen character buffer |
+| `src/catalog.js` | `SLOTS`, `CATALOG`, `mod`, `upgradeCost`, `buyPrice`, `shipStats` | Ship equipment and derived stats |
+| `src/galaxy.js` | `MW`, `MH`, `T`, `TILE`, `idx`, `inb`, `randomName`, `genGalaxy`, `nearStar` | World data and generation |
+| `src/pathing.js` | `astar`, `planRoute`, `routeEstimate` | Navigation |
+| `src/sim.js` | `newUniverse`, `buildGalaxy`, `syncWorld`, `newCaptainGame`, `newGame`, `captainLost`, `update`, `engage`, `enterCell`, station services | Rules and simulation. Never touches the disk. |
+| `src/saves.js` | `saveUniverse`, `readSave`, `gameFromSave`, `universeFromSave`, `loadUniverse`, `listUniverses`, `deleteUniverse`, `loadSettings`, `saveSettings` | Disk: universes and settings |
+| `src/controls.js` | `CONTROLS`, `helpLine`, `controlsLines` | The one list of keys (controls screen + help line) |
+| `src/ui.js` | `newUI`, `drawHud`, `drawBridge`, `drawMap`, `drawLogAndHelp`, `drawGameOver`, `swapOptions`, `shopRows` | Drawing the game views (read-only) |
+| `src/menus.js` | `newState`, `openMainMenu`, `enterGame`, `tick`, `processPending`, `startNewUniverse`, `recruitCaptain`, `playUniverse`, `OPTIONS` | App state and flows above the game |
+| `src/render.js` | `render`, `drawGame`, `drawOptions`, menu / entry / controls / confirm screens | Picks what to draw each frame |
+| `src/input.js` | `handleKey` → `handleConfirm`, `handleEntry`, `handleControls`, `handleMenu`, `handleOptions`, `handleGameKey` | Key → action, per screen, overlay, view and mode |
+| `starship.js` | `main` | Terminal and loop only |
+| `test/selftest.js` | `selftest`, `selftestNavigation`, `selftestShell` | May require anything |
+
+Each module exports only what other modules or the tests use; everything else stays private to the file. When a new function is needed by a module above it, that is a sign it is in the wrong file.
 
 ## State
 
@@ -23,7 +37,7 @@ One file, sections in this order. Find code by function name, not line number.
   - `confirm` (Y/N question), `entry` (typing a name) and `controls` are overlays, handled before any screen.
 - **`game`** = `{ seed, universe, captainId, g (galaxy), ship, log, time, over, flags, pending }`: the living captain's game.
   - `game.time` is the captain's play time; `game.universe.time` is the universe clock and keeps running across captains.
-  - `pending` is how the game layer asks the app to save (`deathSave`, `dockSave`). The game layer never touches the disk.
+  - `pending` is how `sim.js` asks the app to save (`deathSave`, `dockSave`). `processPending` in `menus.js` decides.
 - **`universe`** = `{ name, folder, seed, time, nextCaptainId, registry, world: { surveyed, shops, wrecks, history } }`: outlives captains.
   - While playing, surveyed planets and station stock live on `game.g`; `syncWorld(game)` copies them into `universe.world` before a save or a new captain.
   - `registry`: one entry per captain ever. `record: {}` is where future facts (wanted level, bounties, reputation) go so they survive death.
@@ -53,8 +67,4 @@ One file, sections in this order. Find code by function name, not line number.
 - Death is final: a dead captain is never loaded. The universe is saved at the moment of death.
 - Galaxy generation must stay identical for a given seed (saves depend on it). See `stages/01_design/references/procedural-generation.md`.
 - Every key `handleGameKey` reacts to is listed in `CONTROLS` (the self-test enforces it).
-
-## Splitting into modules
-
-The file passed 1,500 lines in VS-001. The split is its own refactor task:
-`game/rng.js`, `screen.js`, `catalog.js`, `galaxy.js`, `pathing.js`, `sim.js`, `saves.js`, `controls.js`, `ui.js`, `menus.js`, `input.js`, `main.js`, keeping the boundaries in the table above.
+- Dependencies only point up the module table (checked in the build stage).

@@ -25,12 +25,12 @@ Return `'quit'` to ask `main` to exit; otherwise change state directly. Esc alwa
 
 ## Adding a feature
 
-1. Data first (`CATALOG`, `T`/`TILE`, fields in `newCaptainGame`, or `universe.world` if it must outlive the captain).
-2. Rule in the game section, as its own function that logs its outcome.
-3. Key in `handleGameKey`, in the right view or mode, **and an entry in `CONTROLS`** (with `ids` and, if it belongs in the help line, `help` and `in`). The self-test fails if a key is handled but not listed.
-4. Display in the relevant `draw*` function.
-5. If it must survive a save: check `serializeUniverse` / `gameFromSave` carry it, and that the round-trip test covers it.
-6. Assertion in `selftestShell` or `selftestNavigation`.
+1. Data first: `CATALOG` (`src/catalog.js`), `T`/`TILE` (`src/galaxy.js`), fields in `newCaptainGame` (`src/sim.js`), or `universe.world` if it must outlive the captain.
+2. Rule in `src/sim.js`, as its own function that logs its outcome.
+3. Key in `handleGameKey` (`src/input.js`), in the right view or mode, **and an entry in `CONTROLS`** (`src/controls.js`, with `ids` and, if it belongs in the help line, `help` and `in`). The self-test fails if a key is handled but not listed.
+4. Display in the relevant `draw*` function (`src/ui.js` for game views, `src/render.js` for menus and overlays).
+5. If it must survive a save: check `serializeUniverse` / `gameFromSave` (`src/saves.js`) carry it, and that the round-trip test covers it.
+6. Assertion in `selftestShell` or `selftestNavigation` (`game/test/selftest.js`).
 
 ## Bad practices
 

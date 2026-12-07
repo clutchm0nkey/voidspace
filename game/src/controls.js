@@ -1,0 +1,71 @@
+'use strict';
+// Every key the player can press. The controls screen and help line are built from it.
+const { S } = require('./util');
+
+// Every key the player can press. The controls screen and the help line are both
+// built from this table, so they cannot disagree.
+//   ids  = key names handleKey reacts to (checked by the self-test for in-game groups)
+//   help = short form for the help line; in = help-line contexts it appears in
+const CONTROLS = [
+  { group: 'Bridge', keys: 'Up / Down', ids: ['up', 'down'], action: 'Select a module slot', help: 'Up/Dn', in: ['bridge', 'docked'] },
+  { group: 'Bridge', keys: 'Enter', ids: ['return', 'enter'], action: 'Refit the selected slot from cargo', help: 'Enter:refit', in: ['bridge', 'docked'] },
+  { group: 'Bridge', keys: 'P', ids: ['p'], action: 'Power the selected module on or off', help: 'P:pwr', in: ['bridge', 'docked'] },
+  { group: 'Docked', keys: 'U', ids: ['u'], action: 'Upgrade the selected module', help: 'U:upgrade', in: ['docked'] },
+  { group: 'Docked', keys: 'S', ids: ['s'], action: 'Open the market', help: 'S:shop', in: ['docked'] },
+  { group: 'Docked', keys: 'F', ids: ['f'], action: 'Refuel (2cr a unit)', help: 'F:fuel', in: ['docked'] },
+  { group: 'Docked', keys: 'R', ids: ['r'], action: 'Repair the hull (3cr a point)', help: 'R:repair', in: ['docked'] },
+  { group: 'Docked', keys: 'D', ids: ['d'], action: 'Undock', help: 'D:undock', in: ['docked'] },
+  { group: 'Bridge', keys: 'M / 2 / Tab', ids: ['m', '2', 'tab'], action: 'Open the nav map', help: 'M:map', in: ['bridge', 'docked'] },
+  { group: 'Bridge', keys: 'X', ids: ['x'], action: 'All stop', help: 'X:stop', in: ['bridge'] },
+  { group: 'Bridge', keys: 'D', ids: ['d'], action: 'Dock at the station you are holding at', help: 'D:dock', in: ['bridge'] },
+  { group: 'Bridge', keys: 'B', ids: ['b'], action: 'Emergency tow beacon (adrift, empty tanks)', help: 'B:beacon', in: ['bridge'] },
+  { group: 'Bridge', keys: 'Esc', ids: ['escape'], action: 'Open the options menu' },
+  { group: 'Nav map', keys: 'Arrows / WASD', ids: ['up', 'down', 'left', 'right', 'w', 'a', 's', 'd'], action: 'Move the cursor (Shift: 5 cells)', help: 'Arrows:move', in: ['map'] },
+  { group: 'Nav map', keys: 'Enter', ids: ['return', 'enter'], action: 'Add a waypoint at the cursor', help: 'Enter:waypoint', in: ['map'] },
+  { group: 'Nav map', keys: 'Backspace', ids: ['backspace'], action: 'Remove the last waypoint', help: 'Bksp:undo', in: ['map'] },
+  { group: 'Nav map', keys: 'C', ids: ['c'], action: 'Clear the plan' },
+  { group: 'Nav map', keys: 'Tab / Shift+Tab', ids: ['tab'], action: 'Cursor to the next / previous known place', help: 'Tab:POI', in: ['map'] },
+  { group: 'Nav map', keys: '. / Home', ids: ['.', 'home'], action: 'Centre the cursor on the ship' },
+  { group: 'Nav map', keys: 'E / Space', ids: ['e', 'space'], action: 'Engage: fly the plotted course', help: 'E:engage', in: ['map'] },
+  { group: 'Nav map', keys: 'X', ids: ['x'], action: 'All stop', help: 'X:stop', in: ['map'] },
+  { group: 'Nav map', keys: 'B', ids: ['b'], action: 'Emergency tow beacon' },
+  { group: 'Nav map', keys: 'Esc / M / 1', ids: ['escape', 'm', '1'], action: 'Back to the bridge', help: 'Esc:bridge', in: ['map'] },
+  { group: 'Market and refit lists', keys: 'Up / Down', ids: ['up', 'down'], action: 'Choose', help: 'Up/Dn:choose', in: ['list'] },
+  { group: 'Market and refit lists', keys: 'Enter', ids: ['return', 'enter'], action: 'Install, buy or sell', help: 'Enter:install/buy/sell', in: ['list'] },
+  { group: 'Market and refit lists', keys: 'Esc', ids: ['escape'], action: 'Back to the bridge', help: 'Esc:back', in: ['list'] },
+  { group: 'Any game view', keys: 'Q', ids: ['q'], action: 'Open the options menu (pauses the game)', help: 'Q:menu', in: ['bridge', 'docked', 'map', 'list'] },
+  { group: 'Any game view', keys: 'Ctrl+C', ids: [], action: 'Emergency exit (does not save)' },
+  { group: 'Options menu', keys: 'Up / Down', action: 'Choose', help: 'Up/Dn:choose', in: ['options'] },
+  { group: 'Options menu', keys: 'Enter', action: 'Select', help: 'Enter:select', in: ['options'] },
+  { group: 'Options menu', keys: 'Left / Right', action: 'Toggle a setting', help: 'Left/Right:toggle', in: ['options'] },
+  { group: 'Options menu', keys: 'Esc', action: 'Resume the game', help: 'Esc:resume', in: ['options'] },
+  { group: 'Ship destroyed', keys: 'Enter', action: 'New captain in this universe', help: 'Enter:new captain', in: ['over'] },
+  { group: 'Ship destroyed', keys: 'M', action: 'Main menu', help: 'M:main menu', in: ['over'] },
+  { group: 'Ship destroyed', keys: 'Q', action: 'Quit to desktop', help: 'Q:quit', in: ['over'] },
+  { group: 'Main menu and universe list', keys: 'Up / Down (W / S)', action: 'Choose', help: 'Up/Dn:choose', in: ['menu', 'universes'] },
+  { group: 'Main menu and universe list', keys: 'Enter', action: 'Select / play', help: 'Enter:select', in: ['menu', 'universes'] },
+  { group: 'Main menu and universe list', keys: 'D', action: 'Delete the selected universe', help: 'D:delete', in: ['universes'] },
+  { group: 'Main menu and universe list', keys: 'Esc', action: 'Back', help: 'Esc:back', in: ['universes'] },
+  { group: 'Main menu and universe list', keys: 'Esc / Q', action: 'Quit (from the main menu)', help: 'Esc:quit', in: ['menu'] },
+  { group: 'Main menu and universe list', keys: 'Y / N', action: 'Answer a yes / no question' },
+  { group: 'Name entry', keys: 'Letters, digits, space', action: `Type a name (up to 20 characters)`, help: 'Type a name', in: ['entry'] },
+  { group: 'Name entry', keys: 'Backspace', action: 'Delete a character', help: 'Bksp:delete', in: ['entry'] },
+  { group: 'Name entry', keys: 'Enter', action: 'Accept', help: 'Enter:accept', in: ['entry'] },
+  { group: 'Name entry', keys: 'Esc', action: 'Back', help: 'Esc:back', in: ['entry'] },
+  { group: 'Controls screen', keys: 'Up / Down', action: 'Scroll', help: 'Up/Dn:scroll', in: ['controls'] },
+  { group: 'Controls screen', keys: 'Esc', action: 'Back', help: 'Esc:back', in: ['controls'] },
+];
+
+const helpLine = (ctx) => CONTROLS.filter((c) => c.in && c.in.includes(ctx)).map((c) => c.help).join(' ');
+
+function controlsLines() {
+  const lines = [], groups = [...new Set(CONTROLS.map((c) => c.group))];
+  for (const gname of groups) {
+    if (lines.length) lines.push({ text: '', style: '' });
+    lines.push({ text: gname.toUpperCase(), style: S.bold + S.bcyan });
+    for (const c of CONTROLS.filter((x) => x.group === gname)) lines.push({ text: `  ${c.keys.padEnd(24)}${c.action}`, style: S.white });
+  }
+  return lines;
+}
+
+module.exports = { CONTROLS, helpLine, controlsLines };
