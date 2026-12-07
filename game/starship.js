@@ -3,15 +3,21 @@
 /*
  * VOIDWRIGHT - ASCII starship prototype
  *
- *   node starship.js              play (random galaxy)
- *   node starship.js --seed 42    play a specific galaxy
- *   node starship.js --selftest   headless simulation check
+ *   node starship.js                    main menu
+ *   node starship.js --seed 42          New Universe uses galaxy 42
+ *   node starship.js --data-dir <path>  keep saves and settings there
+ *                                       (default: ~/.voidspace)
+ *   node starship.js --selftest         headless simulation check
  *
  * You never steer directly. Open the NAV MAP, plot waypoints, engage,
  * and the ship flies the route itself. Modules decide how well it does that.
+ * A save is a universe: it outlives its captains.
  * Needs a terminal of at least 80x24. No dependencies.
  */
 const readline = require('readline');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 // ---------------------------------------------------------------- utilities
 function mulberry32(a) {
@@ -173,11 +179,23 @@ const ROMAN = ['I', 'II', 'III', 'IV'];
 const inb = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH;
 const idx = (x, y) => y * MW + x;
 
+// Name from 2-3 syllables, using whatever seeded generator is passed in.
+function randomName(rnd) {
+  const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  let n = '';
+  for (let i = ri(2, 3); i > 0; i--) n += SYL[ri(0, SYL.length - 1)];
+  return n[0].toUpperCase() + n.slice(1);
+}
+const UNIVERSE_SUFFIX = ['Sector', 'Reach', 'Expanse', 'Cluster', 'Drift'];
+const SHIP_PREFIX = ['ISV', 'CSV', 'RSV', 'MSV'];
+const randomUniverseName = (rnd) => `${randomName(rnd)} ${UNIVERSE_SUFFIX[Math.floor(rnd() * UNIVERSE_SUFFIX.length)]}`;
+const randomCaptainName = (rnd) => `${randomName(rnd)} ${randomName(rnd)}`;
+
 function genGalaxy(seed) {
   const rnd = mulberry32(seed);
   const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
   const pick = (arr) => arr[ri(0, arr.length - 1)];
-  const name = () => { let n = ''; for (let i = ri(2, 3); i > 0; i--) n += pick(SYL); return n[0].toUpperCase() + n.slice(1); };
+  const name = () => randomName(rnd);
   const g = { tiles: new Uint8Array(MW * MH), known: new Uint8Array(MW * MH), pois: new Map(), stars: [], stations: [] };
 
   const blob = (type, count, size) => {
@@ -319,8 +337,44 @@ function routeEstimate(game, start, route) {
 }
 
 // ------------------------------------------------------------------- game
-function newGame(seed) {
-  const g = genGalaxy(seed);
+// A universe is a galaxy (seed) plus everything that changed in it. It outlives
+// its captains. While playing, surveyed planets and station stock live on the
+// galaxy objects in game.g; syncWorld() copies them into universe.world.
+function newUniverse(seed, name) {
+  return { name, folder: null, seed, time: 0, nextCaptainId: 1, registry: [],
+    world: { surveyed: {}, shops: null, wrecks: [], history: [] } };
+}
+
+// The galaxy as this universe has left it: regenerated from the seed, then the world applied.
+function buildGalaxy(universe) {
+  const g = genGalaxy(universe.seed);
+  for (const [k, v] of Object.entries(universe.world.surveyed)) {
+    const p = g.pois.get(Number(k));
+    if (p && p.type === T.PLANET) p.surveyed = v;
+  }
+  if (universe.world.shops) g.stations.forEach((s, i) => { if (universe.world.shops[i]) s.shop = universe.world.shops[i].map((it) => ({ ...it })); });
+  return g;
+}
+
+function syncWorld(game) {
+  const w = game.universe.world, surveyed = {};
+  for (const [k, p] of game.g.pois) if (p.type === T.PLANET && p.surveyed) surveyed[k] = p.surveyed;
+  w.surveyed = surveyed;
+  w.shops = game.g.stations.map((s) => s.shop.map((it) => ({ ...it })));
+}
+
+function history(universe, type, text, captainId = null) {
+  universe.world.history.push({ time: Math.round(universe.time * 10) / 10, type, text, captainId });
+}
+
+// A fresh captain and ship at the universe's start station, with blank charts.
+function newCaptainGame(universe, captainName) {
+  const g = buildGalaxy(universe);
+  const id = universe.nextCaptainId++;
+  const nameRnd = mulberry32((universe.seed + id * 7919) >>> 0);
+  const shipName = `${SHIP_PREFIX[Math.floor(nameRnd() * SHIP_PREFIX.length)]} ${randomName(nameRnd)}`;
+  universe.registry.push({ id, name: captainName, shipName, startedAt: universe.time, endedAt: null, status: 'active',
+    death: null, final: null, record: {} });
   const ship = {
     x: g.start.x, y: g.start.y, hull: 100, maxHull: 100, fuel: 70, credits: 400, surveys: 0,
     slots: { engine: mod('ion_drive'), reactor: mod('fission'), nav: mod('nav_basic'), sensors: mod('sensor_array'), shield: null, utility: mod('fuel_scoop') },
@@ -330,11 +384,39 @@ function newGame(seed) {
     progress: 0,
     docked: g.start,
   };
-  const game = { seed, g, ship, log: [], time: 0, over: false, flags: {} };
+  const game = { seed: universe.seed, universe, captainId: id, g, ship, log: [], time: 0, over: false, flags: {}, pending: {} };
   reveal(game);
-  log(game, `Welcome aboard, Captain. Docked at ${g.start.name}.`, S.bcyan);
+  history(universe, 'command', `Capt. ${captainName} takes command of the ${shipName} at ${g.start.name}.`, id);
+  log(game, `Welcome aboard the ${shipName}, Capt. ${captainName}. Docked at ${g.start.name}.`, S.bcyan);
   log(game, 'Press M to open the nav map, plot waypoints with ENTER, then E to engage.', S.white);
   return game;
+}
+
+function newGame(seed, universeName = 'Unnamed Sector', captainName = 'Captain') {
+  return newCaptainGame(newUniverse(seed, universeName), captainName);
+}
+
+const captainOf = (game) => game.universe.registry.find((c) => c.id === game.captainId);
+
+function nearestPlace(g, x, y) {
+  const places = g.stars.concat(g.stations);
+  return places.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+}
+
+// Death is final: record it in the registry, leave a wreck, write history, and ask for a save.
+function captainLost(game, cause) {
+  const { ship, universe } = game, cap = captainOf(game);
+  const near = nearestPlace(game.g, ship.x, ship.y).name;
+  game.over = true;
+  ship.course = null;
+  Object.assign(cap, { status: 'dead', endedAt: universe.time, death: { cause, x: ship.x, y: ship.y, near },
+    final: { credits: ship.credits, surveys: ship.surveys } });
+  universe.world.wrecks.push({ x: ship.x, y: ship.y, captainId: cap.id, captainName: cap.name, shipName: cap.shipName,
+    time: universe.time, modules: SLOTS.map((s) => ship.slots[s]).filter(Boolean).map((m) => ({ ...m })),
+    cargo: ship.cargo.map((m) => ({ ...m })), credits: ship.credits, salvaged: false });
+  history(universe, 'lost', `The ${cap.shipName} was destroyed near ${near} (${cause}). Capt. ${cap.name} was lost.`, cap.id);
+  game.pending.deathSave = true;
+  log(game, 'Hull breach. The ship is lost.', S.bred);
 }
 
 function log(game, msg, style = S.white) {
@@ -398,6 +480,7 @@ function allStop(game) {
 function dock(game, stn) {
   const ship = game.ship;
   ship.docked = stn;
+  game.pending.dockSave = true; // the app autosaves if the player enabled it
   log(game, `Docked at ${stn.name}.`, S.bmagenta);
   if (ship.surveys) {
     const pay = ship.surveys * 60;
@@ -418,18 +501,20 @@ function enterCell(game, st) {
       log(game, `Asteroid impacts! Hull -${dmg.toFixed(1)} per cell.`, S.bred);
       game.flags.rockLog = game.time;
     }
-    if (ship.hull <= 0) {
-      game.over = true;
-      ship.course = null;
-      log(game, 'Hull breach. The ship is lost.', S.bred);
-      return;
-    }
+    if (ship.hull <= 0) return captainLost(game, 'asteroid impact');
   }
   const p = poiAt(game, ship.x, ship.y);
-  if (p && p.type === T.PLANET && !p.surveyed) {
-    p.surveyed = true;
-    ship.surveys++;
-    log(game, `Surveyed ${p.name}. Sell survey data at any station.`, S.bgreen);
+  if (p && p.type === T.PLANET) {
+    if (!p.surveyed) {
+      p.surveyed = { by: game.captainId, time: Math.round(game.universe.time * 10) / 10 };
+      ship.surveys++;
+      history(game.universe, 'survey', `Capt. ${captainOf(game).name} made the first survey of ${p.name}.`, game.captainId);
+      log(game, `Surveyed ${p.name}. Sell survey data at any station.`, S.bgreen);
+    } else if (p.surveyed.by !== game.captainId && game.flags.lastSurveyMsg !== p) {
+      const by = game.universe.registry.find((c) => c.id === p.surveyed.by);
+      log(game, `${p.name} was already surveyed by Capt. ${by ? by.name : 'unknown'}. No data to sell.`, S.gray);
+    }
+    game.flags.lastSurveyMsg = p;
   }
   const c = ship.course;
   if (c && c.waypoints.length && c.waypoints[0].x === ship.x && c.waypoints[0].y === ship.y) {
@@ -455,6 +540,7 @@ function rerouteIfHazard(game) {
 function update(game, dt) {
   if (game.over) return;
   game.time += dt;
+  game.universe.time += dt;
   const { g, ship } = game, st = shipStats(ship);
 
   if (st.scoop > 0 && nearStar(g, ship.x, ship.y, 2) && ship.fuel < st.fuelCap) {
@@ -578,9 +664,128 @@ function emergencyTow(game) {
   reveal(game);
 }
 
+// ------------------------------------------------------------------- saves
+// <dataDir>/settings.json and <dataDir>/saves/<universe-folder>/universe.json (+ universe.prev.json).
+const SAVE_VERSION = 1;
+const DEFAULT_SETTINGS = { version: 1, autosaveOnDock: true };
+const defaultDataDir = () => path.join(os.homedir(), '.voidspace');
+const savesDir = (dataDir) => path.join(dataDir, 'saves');
+
+// Write to a temp file, keep the old file as a backup, then swap the new one in.
+function writeJsonAtomic(file, obj, prevFile = null) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(obj));
+  if (prevFile && fs.existsSync(file)) fs.copyFileSync(file, prevFile);
+  fs.renameSync(tmp, file);
+}
+
+function loadSettings(dataDir) {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(dataDir, 'settings.json'), 'utf8'));
+    if (s && s.version === 1) return { ...DEFAULT_SETTINGS, ...s };
+  } catch (_) { /* missing or unreadable: use defaults */ }
+  return { ...DEFAULT_SETTINGS };
+}
+function saveSettings(dataDir, settings) {
+  try { writeJsonAtomic(path.join(dataDir, 'settings.json'), settings); return null; } catch (e) { return e.message; }
+}
+
+function slugify(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'universe';
+}
+function uniqueFolder(dataDir, name) {
+  const base = slugify(name);
+  let folder = base;
+  for (let n = 2; fs.existsSync(path.join(savesDir(dataDir), folder)); n++) folder = `${base}-${n}`;
+  return folder;
+}
+// A folder name from the list is only ever a single, plain path segment.
+function folderPath(dataDir, folder) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(folder)) throw new Error(`Bad universe folder name: ${folder}`);
+  return path.join(savesDir(dataDir), folder);
+}
+
+function serializeUniverse(game, savedAt) {
+  syncWorld(game);
+  const { universe, ship, g } = game, cap = captainOf(game), alive = cap && cap.status === 'active';
+  const u = { ...universe };
+  delete u.folder; // the folder is where the file lives, not part of it
+  const lost = universe.registry.filter((c) => c.status === 'dead').length;
+  const location = ship.docked ? ship.docked.name : `near ${nearestPlace(g, ship.x, ship.y).name}`;
+  return {
+    version: SAVE_VERSION,
+    meta: { name: universe.name, savedAt, seed: universe.seed, time: Math.round(universe.time), lost,
+      captain: alive ? { name: cap.name, shipName: cap.shipName, location, credits: ship.credits, hull: Math.ceil(ship.hull) } : null },
+    universe: u,
+    captain: alive ? {
+      id: cap.id, time: game.time, log: game.log,
+      known: Buffer.from(g.known.buffer, g.known.byteOffset, g.known.byteLength).toString('base64'),
+      ship: { ...ship, docked: ship.docked ? g.stations.indexOf(ship.docked) : -1 },
+    } : null,
+  };
+}
+
+function saveUniverse(dataDir, game, now = Date.now()) {
+  try {
+    if (!game.universe.folder) game.universe.folder = uniqueFolder(dataDir, game.universe.name);
+    const dir = folderPath(dataDir, game.universe.folder);
+    writeJsonAtomic(path.join(dir, 'universe.json'), serializeUniverse(game, new Date(now).toISOString()), path.join(dir, 'universe.prev.json'));
+    return null;
+  } catch (e) { return e.message; }
+}
+
+function readSave(dataDir, folder) {
+  const data = JSON.parse(fs.readFileSync(path.join(folderPath(dataDir, folder), 'universe.json'), 'utf8'));
+  if (!data || data.version !== SAVE_VERSION || !data.universe || !data.meta) throw new Error('unknown save format');
+  return data;
+}
+
+function universeFromSave(data, folder) {
+  const u = JSON.parse(JSON.stringify(data.universe));
+  u.folder = folder;
+  return u;
+}
+
+// The living captain's game, or null if the universe has none (dead captains never load).
+function gameFromSave(data, folder) {
+  if (!data.captain) return null;
+  const universe = universeFromSave(data, folder), c = data.captain;
+  if (!universe.registry.some((r) => r.id === c.id && r.status === 'active')) return null;
+  const g = buildGalaxy(universe);
+  const known = Buffer.from(c.known, 'base64');
+  if (known.length !== MW * MH) throw new Error('star charts are damaged');
+  g.known.set(known);
+  const ship = JSON.parse(JSON.stringify(c.ship));
+  ship.docked = ship.docked >= 0 ? g.stations[ship.docked] : null;
+  return { seed: universe.seed, universe, captainId: c.id, g, ship, log: c.log || [], time: c.time || 0,
+    over: false, flags: {}, pending: {} };
+}
+
+function loadUniverse(dataDir, folder) { return gameFromSave(readSave(dataDir, folder), folder); }
+
+// Every universe folder, newest save first; unreadable ones last with an error.
+function listUniverses(dataDir) {
+  let folders = [];
+  try { folders = fs.readdirSync(savesDir(dataDir), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch (_) { return []; }
+  const out = [];
+  for (const folder of folders) {
+    let file;
+    try { file = path.join(folderPath(dataDir, folder), 'universe.json'); } catch (_) { continue; }
+    if (!fs.existsSync(file)) continue;
+    try { out.push({ folder, meta: readSave(dataDir, folder).meta, error: null }); } catch (e) { out.push({ folder, meta: null, error: e.message }); }
+  }
+  return out.sort((a, b) => (b.meta ? b.meta.savedAt : '').localeCompare(a.meta ? a.meta.savedAt : ''));
+}
+
+function deleteUniverse(dataDir, folder) {
+  try { fs.rmSync(folderPath(dataDir, folder), { recursive: true, force: true }); return null; } catch (e) { return e.message; }
+}
+
 // --------------------------------------------------------------------- UI
 function newUI() {
-  return { view: 'bridge', mode: 'slots', slotSel: 0, listSel: 0, cursor: null, tabIdx: -1, quitArm: false, msg: null };
+  // options: the in-game options menu ({ sel }) while it is open; the game is paused meanwhile.
+  return { view: 'bridge', mode: 'slots', slotSel: 0, listSel: 0, cursor: null, tabIdx: -1, options: null, msg: null };
 }
 
 const SHIP_ART = [
@@ -808,49 +1013,442 @@ function drawMap(scr, game, ui, top, bottom) {
   line('% rocks ~ nebula', S.gray);
 }
 
-function drawLogAndHelp(scr, game, ui) {
-  const ly = scr.h - 6;
+// ---------------------------------------------------------------- controls
+// Every key the player can press. The controls screen and the help line are both
+// built from this table, so they cannot disagree.
+//   ids  = key names handleKey reacts to (checked by the self-test for in-game groups)
+//   help = short form for the help line; in = help-line contexts it appears in
+const CONTROLS = [
+  { group: 'Bridge', keys: 'Up / Down', ids: ['up', 'down'], action: 'Select a module slot', help: 'Up/Dn', in: ['bridge', 'docked'] },
+  { group: 'Bridge', keys: 'Enter', ids: ['return', 'enter'], action: 'Refit the selected slot from cargo', help: 'Enter:refit', in: ['bridge', 'docked'] },
+  { group: 'Bridge', keys: 'P', ids: ['p'], action: 'Power the selected module on or off', help: 'P:pwr', in: ['bridge', 'docked'] },
+  { group: 'Docked', keys: 'U', ids: ['u'], action: 'Upgrade the selected module', help: 'U:upgrade', in: ['docked'] },
+  { group: 'Docked', keys: 'S', ids: ['s'], action: 'Open the market', help: 'S:shop', in: ['docked'] },
+  { group: 'Docked', keys: 'F', ids: ['f'], action: 'Refuel (2cr a unit)', help: 'F:fuel', in: ['docked'] },
+  { group: 'Docked', keys: 'R', ids: ['r'], action: 'Repair the hull (3cr a point)', help: 'R:repair', in: ['docked'] },
+  { group: 'Docked', keys: 'D', ids: ['d'], action: 'Undock', help: 'D:undock', in: ['docked'] },
+  { group: 'Bridge', keys: 'M / 2 / Tab', ids: ['m', '2', 'tab'], action: 'Open the nav map', help: 'M:map', in: ['bridge', 'docked'] },
+  { group: 'Bridge', keys: 'X', ids: ['x'], action: 'All stop', help: 'X:stop', in: ['bridge'] },
+  { group: 'Bridge', keys: 'D', ids: ['d'], action: 'Dock at the station you are holding at', help: 'D:dock', in: ['bridge'] },
+  { group: 'Bridge', keys: 'B', ids: ['b'], action: 'Emergency tow beacon (adrift, empty tanks)', help: 'B:beacon', in: ['bridge'] },
+  { group: 'Bridge', keys: 'Esc', ids: ['escape'], action: 'Open the options menu' },
+  { group: 'Nav map', keys: 'Arrows / WASD', ids: ['up', 'down', 'left', 'right', 'w', 'a', 's', 'd'], action: 'Move the cursor (Shift: 5 cells)', help: 'Arrows:move', in: ['map'] },
+  { group: 'Nav map', keys: 'Enter', ids: ['return', 'enter'], action: 'Add a waypoint at the cursor', help: 'Enter:waypoint', in: ['map'] },
+  { group: 'Nav map', keys: 'Backspace', ids: ['backspace'], action: 'Remove the last waypoint', help: 'Bksp:undo', in: ['map'] },
+  { group: 'Nav map', keys: 'C', ids: ['c'], action: 'Clear the plan' },
+  { group: 'Nav map', keys: 'Tab / Shift+Tab', ids: ['tab'], action: 'Cursor to the next / previous known place', help: 'Tab:POI', in: ['map'] },
+  { group: 'Nav map', keys: '. / Home', ids: ['.', 'home'], action: 'Centre the cursor on the ship' },
+  { group: 'Nav map', keys: 'E / Space', ids: ['e', 'space'], action: 'Engage: fly the plotted course', help: 'E:engage', in: ['map'] },
+  { group: 'Nav map', keys: 'X', ids: ['x'], action: 'All stop', help: 'X:stop', in: ['map'] },
+  { group: 'Nav map', keys: 'B', ids: ['b'], action: 'Emergency tow beacon' },
+  { group: 'Nav map', keys: 'Esc / M / 1', ids: ['escape', 'm', '1'], action: 'Back to the bridge', help: 'Esc:bridge', in: ['map'] },
+  { group: 'Market and refit lists', keys: 'Up / Down', ids: ['up', 'down'], action: 'Choose', help: 'Up/Dn:choose', in: ['list'] },
+  { group: 'Market and refit lists', keys: 'Enter', ids: ['return', 'enter'], action: 'Install, buy or sell', help: 'Enter:install/buy/sell', in: ['list'] },
+  { group: 'Market and refit lists', keys: 'Esc', ids: ['escape'], action: 'Back to the bridge', help: 'Esc:back', in: ['list'] },
+  { group: 'Any game view', keys: 'Q', ids: ['q'], action: 'Open the options menu (pauses the game)', help: 'Q:menu', in: ['bridge', 'docked', 'map', 'list'] },
+  { group: 'Any game view', keys: 'Ctrl+C', ids: [], action: 'Emergency exit (does not save)' },
+  { group: 'Options menu', keys: 'Up / Down', action: 'Choose', help: 'Up/Dn:choose', in: ['options'] },
+  { group: 'Options menu', keys: 'Enter', action: 'Select', help: 'Enter:select', in: ['options'] },
+  { group: 'Options menu', keys: 'Left / Right', action: 'Toggle a setting', help: 'Left/Right:toggle', in: ['options'] },
+  { group: 'Options menu', keys: 'Esc', action: 'Resume the game', help: 'Esc:resume', in: ['options'] },
+  { group: 'Ship destroyed', keys: 'Enter', action: 'New captain in this universe', help: 'Enter:new captain', in: ['over'] },
+  { group: 'Ship destroyed', keys: 'M', action: 'Main menu', help: 'M:main menu', in: ['over'] },
+  { group: 'Ship destroyed', keys: 'Q', action: 'Quit to desktop', help: 'Q:quit', in: ['over'] },
+  { group: 'Main menu and universe list', keys: 'Up / Down (W / S)', action: 'Choose', help: 'Up/Dn:choose', in: ['menu', 'universes'] },
+  { group: 'Main menu and universe list', keys: 'Enter', action: 'Select / play', help: 'Enter:select', in: ['menu', 'universes'] },
+  { group: 'Main menu and universe list', keys: 'D', action: 'Delete the selected universe', help: 'D:delete', in: ['universes'] },
+  { group: 'Main menu and universe list', keys: 'Esc', action: 'Back', help: 'Esc:back', in: ['universes'] },
+  { group: 'Main menu and universe list', keys: 'Esc / Q', action: 'Quit (from the main menu)', help: 'Esc:quit', in: ['menu'] },
+  { group: 'Main menu and universe list', keys: 'Y / N', action: 'Answer a yes / no question' },
+  { group: 'Name entry', keys: 'Letters, digits, space', action: `Type a name (up to 20 characters)`, help: 'Type a name', in: ['entry'] },
+  { group: 'Name entry', keys: 'Backspace', action: 'Delete a character', help: 'Bksp:delete', in: ['entry'] },
+  { group: 'Name entry', keys: 'Enter', action: 'Accept', help: 'Enter:accept', in: ['entry'] },
+  { group: 'Name entry', keys: 'Esc', action: 'Back', help: 'Esc:back', in: ['entry'] },
+  { group: 'Controls screen', keys: 'Up / Down', action: 'Scroll', help: 'Up/Dn:scroll', in: ['controls'] },
+  { group: 'Controls screen', keys: 'Esc', action: 'Back', help: 'Esc:back', in: ['controls'] },
+];
+const helpLine = (ctx) => CONTROLS.filter((c) => c.in && c.in.includes(ctx)).map((c) => c.help).join(' ');
+
+function controlsLines() {
+  const lines = [], groups = [...new Set(CONTROLS.map((c) => c.group))];
+  for (const gname of groups) {
+    if (lines.length) lines.push({ text: '', style: '' });
+    lines.push({ text: gname.toUpperCase(), style: S.bold + S.bcyan });
+    for (const c of CONTROLS.filter((x) => x.group === gname)) lines.push({ text: `  ${c.keys.padEnd(24)}${c.action}`, style: S.white });
+  }
+  return lines;
+}
+
+// ------------------------------------------------------------- app & menus
+// state = { screen: 'menu' | 'game', menu, game, ui, settings, dataDir, ... }
+// Overlays drawn and handled above any screen: confirm (Y/N), entry (typing a name), controls.
+const MAIN_ITEMS = ['Continue', 'New Universe', 'Load Universe', 'Controls', 'Quit'];
+const OPTIONS = ['Resume', 'Save game', 'Autosave on dock', 'Controls', 'Save & quit to main menu', 'Save & quit to desktop', 'Quit without saving'];
+const NAME_MAX = 20;
+
+function newState(opts) {
+  const state = { screen: 'menu', menu: null, game: null, ui: null, confirm: null, entry: null, controls: null,
+    dataDir: opts.dataDir, seedArg: opts.seed == null ? null : opts.seed, rnd: opts.rnd, now: opts.now || (() => Date.now()),
+    settings: loadSettings(opts.dataDir) };
+  openMainMenu(state);
+  return state;
+}
+
+function openMainMenu(state, msg = null) {
+  Object.assign(state, { screen: 'menu', game: null, ui: null });
+  state.menu = { page: 'main', sel: 0, universes: listUniverses(state.dataDir), listSel: 0, msg };
+  if (!mainItemEnabled(state, 0)) state.menu.sel = 1;
+}
+const continueTarget = (state) => state.menu.universes.find((u) => u.meta && u.meta.captain);
+const mainItemEnabled = (state, i) => i !== 0 || !!continueTarget(state);
+
+function enterGame(state, game) {
+  Object.assign(state, { screen: 'game', game, ui: newUI(), menu: null });
+}
+
+function doSave(state, okMsg) {
+  const err = saveUniverse(state.dataDir, state.game, state.now());
+  if (err) log(state.game, `Save failed: ${err}`, S.bred);
+  else if (okMsg) log(state.game, okMsg, S.bgreen);
+  return err;
+}
+
+// Saves the game layer asked for: always after a death, after docking if autosave is on.
+function processPending(state) {
+  if (state.screen !== 'game' || !state.game) return;
+  const p = state.game.pending;
+  if (p.deathSave) { p.deathSave = false; p.dockSave = false; doSave(state, null); }
+  if (p.dockSave) { p.dockSave = false; if (state.settings.autosaveOnDock) doSave(state, 'Autosaved.'); }
+}
+
+const paused = (state) => !!(state.ui.options || state.confirm || state.entry || state.controls);
+function tick(state, dt) {
+  if (state.screen === 'game' && !paused(state)) update(state.game, dt);
+  processPending(state);
+}
+
+function askNames(state, title, intro, steps, onDone) {
+  state.entry = { title, intro, steps: steps.map(([label, value]) => ({ label, value })), step: 0, msg: null, onDone };
+}
+
+function startNewUniverse(state) {
+  askNames(state, 'NEW UNIVERSE', 'Name your universe and your captain.',
+    [['Universe name', randomUniverseName(state.rnd)], ['Captain name', randomCaptainName(state.rnd)]],
+    ([uName, cName]) => {
+      const seed = state.seedArg != null ? state.seedArg : Math.floor(state.rnd() * 1e9);
+      enterGame(state, newGame(seed, uName, cName));
+      doSave(state, null);
+    });
+}
+
+function recruitCaptain(state, universe, intro) {
+  askNames(state, 'NEW CAPTAIN', intro, [['Captain name', randomCaptainName(state.rnd)]], ([cName]) => {
+    enterGame(state, newCaptainGame(universe, cName));
+    doSave(state, null);
+  });
+}
+
+function playUniverse(state, folder) {
+  let data, game;
+  try { data = readSave(state.dataDir, folder); game = gameFromSave(data, folder); } catch (e) {
+    state.menu.msg = { text: `Cannot read ${folder}: ${e.message}`, style: S.bred };
+    return;
+  }
+  if (game) {
+    enterGame(state, game);
+    log(game, `Welcome back, Capt. ${captainOf(game).name}.`, S.bcyan);
+    return;
+  }
+  const universe = universeFromSave(data, folder);
+  recruitCaptain(state, universe, `${universe.name} has no living captain. Who takes command?`);
+}
+
+// ------------------------------------------------------------ menu drawing
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function fmtDate(iso) {
+  const d = new Date(iso), p = (n) => String(n).padStart(2, '0');
+  return isNaN(d) ? '?' : `${p(d.getDate())} ${MONTHS[d.getMonth()]} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function center(scr, y, text, style) { scr.put(Math.max(0, (scr.w - text.length) >> 1), y, fit(text, scr.w), style); }
+function drawBox(scr, x, y, w, h, style) {
+  for (let i = 0; i < h; i++) {
+    const edge = i === 0 || i === h - 1;
+    scr.put(x, y + i, edge ? '+' + '-'.repeat(w - 2) + '+' : '|' + ' '.repeat(w - 2) + '|', style);
+  }
+}
+function drawFooter(scr, ctx, msg) {
+  if (msg) scr.put(1, scr.h - 2, fit(msg.text, scr.w - 2), msg.style);
+  scr.put(1, scr.h - 1, fit(helpLine(ctx), scr.w - 2), S.bcyan);
+}
+function drawTitle(scr) {
+  center(scr, 2, 'V O I D W R I G H T', S.bold + S.bcyan);
+  center(scr, 3, 'an ASCII starship prototype', S.gray);
+}
+
+function drawMainMenu(scr, state) {
+  const m = state.menu, x = (scr.w >> 1) - 14;
+  drawTitle(scr);
+  MAIN_ITEMS.forEach((item, i) => {
+    const en = mainItemEnabled(state, i), sel = m.sel === i;
+    let label = item;
+    if (i === 0 && en) { const c = continueTarget(state).meta; label += `   (Capt. ${c.captain.name} - ${c.name})`; }
+    scr.put(x, 7 + i * 2, sel ? '>' : ' ', S.bcyan);
+    scr.put(x + 2, 7 + i * 2, fit(label, scr.w - x - 3), (sel ? S.inv : '') + (en ? S.bwhite : S.gray));
+  });
+  drawFooter(scr, 'menu', m.msg);
+}
+
+function universeRow(u) {
+  if (u.error) return [`${fit(u.folder, 18)} -- unreadable --`, S.bred];
+  const m = u.meta, c = m.captain;
+  const who = c ? `Capt. ${c.name}` : 'no living captain';
+  const stats = c ? `${c.credits}cr Hull ${c.hull}` : `${m.lost} captain${m.lost === 1 ? '' : 's'} lost`;
+  return [`${fit(m.name, 18)} ${fit(who, 20)} ${fit(stats, 15)} Saved ${fmtDate(m.savedAt)}`, c ? S.white : S.gray];
+}
+
+function drawUniverseList(scr, state) {
+  const m = state.menu, list = m.universes, n = list.length;
+  scr.put(2, 1, 'LOAD UNIVERSE', S.bold + S.bwhite);
+  if (n) scr.put(scr.w - 12, 1, `${m.listSel + 1}/${n}`.padStart(10), S.gray);
+  if (!n) scr.put(4, 4, 'No universes yet. Start one with New Universe.', S.gray);
+  const top0 = 3, rows = scr.h - 6;
+  const top = clamp(m.listSel - (rows >> 1), 0, Math.max(0, n - rows));
+  for (let r = 0; r < rows && top + r < n; r++) {
+    const i = top + r, sel = i === m.listSel, [text, sty] = universeRow(list[i]);
+    scr.put(1, top0 + r, sel ? '>' : ' ', S.bcyan);
+    scr.put(3, top0 + r, fit(text, scr.w - 4), (sel ? S.inv : '') + sty);
+  }
+  drawFooter(scr, 'universes', m.msg);
+}
+
+function drawEntry(scr, state) {
+  const e = state.entry, x = (scr.w >> 1) - 20;
+  drawTitle(scr);
+  scr.put(x, 6, e.title, S.bold + S.bwhite);
+  scr.put(x, 7, fit(e.intro, scr.w - x - 1), S.gray);
+  e.steps.forEach((s, i) => {
+    if (i > e.step) return;
+    const cur = i === e.step;
+    scr.put(x, 9 + i * 2, `${s.label}:`.padEnd(15), cur ? S.bcyan : S.gray);
+    scr.put(x + 15, 9 + i * 2, s.value + (cur ? '_' : ''), cur ? S.bold + S.bwhite : S.white);
+  });
+  drawFooter(scr, 'entry', e.msg ? { text: e.msg, style: S.byellow } : null);
+}
+
+function drawControls(scr, state) {
+  const lines = controlsLines(), rows = scr.h - 4;
+  const top = Math.min(state.controls.scroll, Math.max(0, lines.length - rows));
+  scr.put(2, 1, 'CONTROLS', S.bold + S.bwhite);
+  if (lines.length > rows) scr.put(scr.w - 20, 1, `lines ${top + 1}-${Math.min(lines.length, top + rows)}/${lines.length}`, S.gray);
+  for (let r = 0; r < rows && top + r < lines.length; r++) {
+    const l = lines[top + r];
+    scr.put(2, 3 + r, fit(l.text, scr.w - 3), l.style);
+  }
+  drawFooter(scr, 'controls', null);
+}
+
+function drawOptions(scr, state) {
+  const o = state.ui.options, bw = 40, bh = OPTIONS.length + 4, bx = (scr.w - bw) >> 1, by = Math.max(2, (scr.h - bh) >> 1);
+  drawBox(scr, bx, by, bw, bh, S.bcyan);
+  scr.put(bx + 3, by, ' OPTIONS ', S.bold + S.bcyan);
+  OPTIONS.forEach((item, i) => {
+    const sel = o.sel === i;
+    const label = item === 'Autosave on dock' ? `${item}:  ${state.settings.autosaveOnDock ? 'ON' : 'OFF'}` : item;
+    scr.put(bx + 2, by + 2 + i, sel ? '>' : ' ', S.bcyan);
+    scr.put(bx + 4, by + 2 + i, fit(label, bw - 6), (sel ? S.inv : '') + S.bwhite);
+  });
+}
+
+function drawConfirm(scr, state) {
+  const c = state.confirm, bw = Math.min(scr.w - 4, Math.max(30, c.text.length + 6)), bx = (scr.w - bw) >> 1, by = (scr.h >> 1) - 3;
+  drawBox(scr, bx, by, bw, 6, S.byellow);
+  scr.put(bx + 3, by + 2, fit(c.text, bw - 6), S.bold + S.bwhite);
+  scr.put(bx + 3, by + 3, 'Y: yes    N: no', S.byellow);
+}
+
+function drawGameOver(scr, state) {
+  const { game } = state, cap = captainOf(game), bw = 60, bx = (scr.w - bw) >> 1, by = (scr.h >> 1) - 4;
+  for (let i = 0; i < 7; i++) scr.put(bx, by + i, ' '.repeat(bw), S.inv + S.red);
+  const line = (dy, t, st = S.inv + S.red) => scr.put(bx + 2, by + dy, fit(t, bw - 4), st);
+  line(1, '                     SHIP DESTROYED', S.inv + S.bold + S.red);
+  line(2, `Capt. ${cap.name} was lost near ${cap.death.near}.`);
+  line(3, `${cap.shipName}: ${cap.final.credits}cr, ${cap.final.surveys} unsold surveys.`);
+  line(4, 'The universe remembers. A new captain can take command.');
+  line(5, helpLine('over'), S.inv + S.bold + S.red);
+}
+
+// -------------------------------------------------------------- game draw
+function drawLogAndHelp(scr, state) {
+  const { game } = state, ly = scr.h - 6;
   scr.hline(0, ly, scr.w, '-', S.gray);
   scr.put(2, ly, ' LOG ', S.gray);
-  const recent = game.log.slice(-4);
-  recent.forEach((l, i) => scr.put(1, ly + 1 + i, fit(l.msg, scr.w - 2), l.style));
-  let help;
-  if (ui.quitArm) help = 'Press Q again to quit, any other key to stay.';
-  else if (game.over) help = 'R: new galaxy   Q: quit';
-  else if (ui.view === 'map') help = 'Arrows/WASD move (shift x5) Enter:waypoint Bksp:undo Tab:POI E:engage X:stop Esc:bridge';
-  else if (ui.mode === 'swap') help = 'Up/Down: choose   Enter: install   Esc: cancel';
-  else if (ui.mode === 'shop') help = 'Up/Down: choose   Enter: buy/sell   Esc: back';
-  else if (game.ship.docked) help = 'Up/Dn Enter:refit P:pwr U:upgrade S:shop F:fuel R:repair D:undock M:map Q:quit';
-  else help = 'Up/Dn:select Enter:refit P:power M:nav map X:all stop D:dock B:beacon Q:quit';
-  scr.put(1, scr.h - 1, fit(help, scr.w - 2), S.bcyan);
+  game.log.slice(-4).forEach((l, i) => scr.put(1, ly + 1 + i, fit(l.msg, scr.w - 2), l.style));
+  scr.put(1, scr.h - 1, fit(helpLine(helpContext(state)), scr.w - 2), S.bcyan);
+}
+function helpContext(state) {
+  const { game, ui } = state;
+  if (ui.options) return 'options';
+  if (game.over) return 'over';
+  if (ui.view === 'map') return 'map';
+  if (ui.mode !== 'slots') return 'list';
+  return game.ship.docked ? 'docked' : 'bridge';
+}
+
+function drawGame(scr, state) {
+  const { game, ui } = state;
+  if (!ui.cursor) ui.cursor = { x: game.ship.x, y: game.ship.y };
+  drawHud(scr, game, ui);
+  const top = 2, bottom = scr.h - 7;
+  if (ui.view === 'map') drawMap(scr, game, ui, top, bottom);
+  else drawBridge(scr, game, ui, top, bottom);
+  drawLogAndHelp(scr, state);
+  if (game.over) drawGameOver(scr, state);
+  if (ui.options) drawOptions(scr, state);
 }
 
 function render(state, w, h) {
   const scr = new Screen(w, h);
   if (w < 80 || h < 24) { scr.put(0, 0, `Terminal is ${w}x${h}. Please enlarge to at least 80x24.`, S.byellow); return scr; }
-  const { game, ui } = state;
-  if (!ui.cursor) ui.cursor = { x: game.ship.x, y: game.ship.y };
-  drawHud(scr, game, ui);
-  const top = 2, bottom = h - 7;
-  if (ui.view === 'map') drawMap(scr, game, ui, top, bottom);
-  else drawBridge(scr, game, ui, top, bottom);
-  drawLogAndHelp(scr, game, ui);
-  if (game.over) {
-    const bw = 40, bx = (w - bw) >> 1, by = (h >> 1) - 3;
-    for (let i = 0; i < 5; i++) scr.put(bx, by + i, ' '.repeat(bw), S.inv + S.red);
-    scr.put(bx + 12, by + 1, 'SHIP DESTROYED', S.inv + S.bold + S.red);
-    scr.put(bx + 7, by + 3, 'R: new galaxy     Q: quit', S.inv + S.red);
-  }
+  if (state.controls) drawControls(scr, state);
+  else if (state.entry) drawEntry(scr, state);
+  else if (state.screen === 'menu') (state.menu.page === 'main' ? drawMainMenu : drawUniverseList)(scr, state);
+  else drawGame(scr, state);
+  if (state.confirm) drawConfirm(scr, state);
   return scr;
 }
 
 // ------------------------------------------------------------------- input
+const isEnter = (n) => n === 'return' || n === 'enter';
+
 function handleKey(state, str, key) {
+  key = key || {};
+  if (state.confirm) return handleConfirm(state, str, key);
+  if (state.entry) return handleEntry(state, str, key);
+  if (state.controls) return handleControls(state, str, key);
+  if (state.screen === 'menu') return handleMenu(state, str, key);
+  return handleGameKey(state, str, key);
+}
+
+function handleConfirm(state, str, key) {
+  const c = state.confirm, name = key.name || str;
+  if (name === 'y') { state.confirm = null; return c.onYes(); }
+  if (name === 'n' || name === 'escape') { state.confirm = null; return c.onNo ? c.onNo() : undefined; }
+}
+
+function handleEntry(state, str, key) {
+  const e = state.entry, step = e.steps[e.step], name = key.name || str;
+  if (name === 'escape') {
+    e.msg = null;
+    if (e.step > 0) { e.step--; return; }
+    state.entry = null;
+    return;
+  }
+  if (isEnter(name)) {
+    const v = step.value.trim();
+    if (!v) { e.msg = 'A name cannot be empty.'; return; }
+    step.value = v; e.msg = null;
+    if (e.step < e.steps.length - 1) { e.step++; return; }
+    state.entry = null;
+    return e.onDone(e.steps.map((s) => s.value));
+  }
+  if (name === 'backspace') { step.value = step.value.slice(0, -1); e.msg = null; return; }
+  if (typeof str === 'string' && str.length === 1 && str >= ' ' && str <= '~' && !key.ctrl && !key.meta) {
+    if (step.value.length < NAME_MAX) { step.value += str; e.msg = null; } else e.msg = `Names are at most ${NAME_MAX} characters.`;
+  }
+}
+
+function handleControls(state, str, key) {
+  const name = key.name || str;
+  if (name === 'escape' || isEnter(name)) state.controls = null;
+  else if (name === 'up' || name === 'w') state.controls.scroll = Math.max(0, state.controls.scroll - 1);
+  // 20 rows of list fit the minimum 80x24 terminal; taller terminals show more.
+  else if (name === 'down' || name === 's') state.controls.scroll = Math.min(Math.max(0, controlsLines().length - 20), state.controls.scroll + 1);
+}
+
+function handleMenu(state, str, key) {
+  const m = state.menu, name = key.name || str;
+  if (m.page === 'main') {
+    const move = (d) => { let i = m.sel; do i = (i + d + MAIN_ITEMS.length) % MAIN_ITEMS.length; while (!mainItemEnabled(state, i)); m.sel = i; };
+    if (name === 'up' || name === 'w') return move(-1);
+    if (name === 'down' || name === 's') return move(1);
+    if (name === 'escape' || name === 'q') return 'quit';
+    if (!isEnter(name)) return;
+    m.msg = null;
+    switch (MAIN_ITEMS[m.sel]) {
+      case 'Continue': return playUniverse(state, continueTarget(state).folder);
+      case 'New Universe': return startNewUniverse(state);
+      case 'Load Universe': m.universes = listUniverses(state.dataDir); m.page = 'list'; m.listSel = 0; return;
+      case 'Controls': state.controls = { scroll: 0 }; return;
+      case 'Quit': return 'quit';
+    }
+    return;
+  }
+  // universe list
+  const list = m.universes;
+  if (name === 'escape') { openMainMenu(state); return; }
+  if (!list.length) return;
+  if (name === 'up' || name === 'w') { m.listSel = Math.max(0, m.listSel - 1); return; }
+  if (name === 'down' || name === 's') { m.listSel = Math.min(list.length - 1, m.listSel + 1); return; }
+  const u = list[m.listSel];
+  if (name === 'd') {
+    state.confirm = {
+      text: `Delete ${u.meta ? u.meta.name : u.folder} and all its history?`,
+      onYes: () => {
+        const err = deleteUniverse(state.dataDir, u.folder);
+        m.universes = listUniverses(state.dataDir);
+        m.listSel = Math.min(m.listSel, Math.max(0, m.universes.length - 1));
+        m.msg = err ? { text: `Delete failed: ${err}`, style: S.bred } : { text: `Deleted ${u.meta ? u.meta.name : u.folder}.`, style: S.gray };
+      },
+    };
+    return;
+  }
+  if (isEnter(name)) {
+    if (u.error) { m.msg = { text: `Cannot read ${u.folder}: ${u.error}`, style: S.bred }; return; }
+    return playUniverse(state, u.folder);
+  }
+}
+
+function handleOptions(state, str, key) {
+  const { ui, game } = state, o = ui.options, name = key.name || str;
+  if (name === 'escape') { ui.options = null; return; }
+  if (name === 'up' || name === 'w') { o.sel = (o.sel + OPTIONS.length - 1) % OPTIONS.length; return; }
+  if (name === 'down' || name === 's') { o.sel = (o.sel + 1) % OPTIONS.length; return; }
+  const item = OPTIONS[o.sel];
+  if (item === 'Autosave on dock' && (isEnter(name) || name === 'left' || name === 'right')) {
+    state.settings.autosaveOnDock = !state.settings.autosaveOnDock;
+    const err = saveSettings(state.dataDir, state.settings);
+    if (err) log(game, `Could not store settings: ${err}`, S.bred);
+    else log(game, `Autosave on dock ${state.settings.autosaveOnDock ? 'ON' : 'OFF'}.`, S.white);
+    return;
+  }
+  if (!isEnter(name)) return;
+  switch (item) {
+    case 'Resume': ui.options = null; return;
+    case 'Save game': doSave(state, 'Game saved.'); return;
+    case 'Controls': state.controls = { scroll: 0 }; return;
+    case 'Save & quit to main menu':
+      if (!doSave(state, null)) openMainMenu(state, { text: `Saved ${game.universe.name}.`, style: S.bgreen });
+      return;
+    case 'Save & quit to desktop':
+      if (!doSave(state, null)) return 'quit';
+      return;
+    case 'Quit without saving':
+      state.confirm = { text: 'Lose progress since the last save?', onYes: () => 'quit' };
+      return;
+  }
+}
+
+function handleGameKey(state, str, key) {
   const { game, ui } = state, ship = game.ship;
   const name = key.name || str;
-  if (ui.quitArm) { ui.quitArm = false; if (name === 'q') return 'quit'; return; }
-  if (name === 'q') { ui.quitArm = true; return; }
-  if (game.over) { if (name === 'r') return 'restart'; return; }
+  if (ui.options) return handleOptions(state, str, key);
+  if (game.over) {
+    if (isEnter(name)) return recruitCaptain(state, game.universe, `The ${captainOf(game).shipName} is lost. Who takes command next?`);
+    if (name === 'm') return openMainMenu(state);
+    if (name === 'q') return 'quit';
+    return;
+  }
+  if (name === 'q') { ui.options = { sel: 0 }; return; }
 
   if (ui.view === 'map') {
     const step = key.shift ? 5 : 1;
@@ -889,7 +1487,7 @@ function handleKey(state, str, key) {
     if (name === 'escape') { ui.mode = 'slots'; return; }
     if (name === 'up') { ui.listSel = Math.max(0, ui.listSel - 1); return; }
     if (name === 'down') { ui.listSel = Math.min(Math.max(0, n - 1), ui.listSel + 1); return; }
-    if (name === 'return' || name === 'enter') {
+    if (isEnter(name)) {
       if (ui.mode === 'swap') {
         const opts = swapOptions(ship, slot);
         if (opts.length) install(game, slot, opts[ui.listSel]);
@@ -904,6 +1502,7 @@ function handleKey(state, str, key) {
   }
   const slot = SLOTS[ui.slotSel];
   switch (name) {
+    case 'escape': ui.options = { sel: 0 }; return;
     case 'up': ui.slotSel = (ui.slotSel + SLOTS.length - 1) % SLOTS.length; return;
     case 'down': ui.slotSel = (ui.slotSel + 1) % SLOTS.length; return;
     case 'return': case 'enter':
@@ -946,9 +1545,12 @@ function main() {
   const args = process.argv.slice(2);
   if (args.includes('--selftest')) return selftest();
   if (!process.stdin.isTTY) { console.error('Run this in an interactive terminal.'); process.exit(1); }
-  const si = args.indexOf('--seed');
-  const seed = si >= 0 ? Number(args[si + 1]) : Math.floor(Math.random() * 1e9);
-  const state = { game: newGame(seed), ui: newUI() };
+  const si = args.indexOf('--seed'), di = args.indexOf('--data-dir');
+  const seed = si >= 0 ? Number(args[si + 1]) : null;
+  if (si >= 0 && !Number.isInteger(seed)) { console.error('--seed needs a whole number.'); process.exit(1); }
+  if (di >= 0 && !args[di + 1]) { console.error('--data-dir needs a folder path.'); process.exit(1); }
+  const state = newState({ dataDir: di >= 0 ? path.resolve(args[di + 1]) : defaultDataDir(), seed,
+    rnd: mulberry32(Math.floor(Math.random() * 4294967296)) });
   const out = process.stdout;
 
   const cleanup = () => { out.write(E + '0m' + E + '?25h' + E + '?1049l'); try { process.stdin.setRawMode(false); } catch (_) {} };
@@ -961,53 +1563,79 @@ function main() {
   const draw = () => out.write(render(state, out.columns || 80, out.rows || 24).toAnsi());
   process.stdin.on('keypress', (str, key) => {
     key = key || {};
-    if (key.ctrl && key.name === 'c') process.exit(0);
+    if (key.ctrl && key.name === 'c') process.exit(0); // emergency exit: does not save
     const r = handleKey(state, str, key);
+    processPending(state);
     if (r === 'quit') process.exit(0);
-    if (r === 'restart') { state.game = newGame(Math.floor(Math.random() * 1e9)); state.ui = newUI(); }
     draw();
   });
   out.on('resize', () => out.write(E + '2J'));
   let last = Date.now();
   setInterval(() => {
     const now = Date.now();
-    update(state.game, Math.min(0.2, (now - last) / 1000));
+    tick(state, Math.min(0.2, (now - last) / 1000));
     last = now;
     draw();
   }, 50);
 }
 
-// Headless check: plot a course to the nearest station, fly it, refit, render both views.
+// Headless check. Everything that touches disk uses a temp folder.
 function selftest() {
-  const assert = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exit(1); } console.log('ok   ' + m); };
-  const state = { game: newGame(12345), ui: newUI() };
-  const { game } = state, ship = game.ship;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'voidspace-selftest-'));
+  const snapshot = (dir) => {
+    const out = [];
+    const walk = (d) => {
+      let ents;
+      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+      for (const e of ents) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else out.push(p + ':' + fs.statSync(p).mtimeMs); }
+    };
+    walk(dir);
+    return out.sort().join('\n');
+  };
+  const realBefore = snapshot(defaultDataDir());
+  let ok = false;
+  try {
+    selftestNavigation();
+    selftestShell(tmp);
+    assert(snapshot(defaultDataDir()) === realBefore, 'self-test did not touch the real save folder');
+    ok = true;
+  } catch (e) {
+    console.error('FAIL: ' + e.message);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  if (!ok) process.exit(1);
+  console.log('\nSELFTEST OK');
+}
+function assert(c, m) { if (!c) throw new Error(m); console.log('ok   ' + m); }
+
+// Plot a course to the nearest station, fly it, refit, render both views.
+function selftestNavigation() {
+  const game = newGame(12345, 'Nav Test', 'Tester'), ship = game.ship;
+  const state = { screen: 'game', game, ui: newUI() };
   const target = game.g.stations.filter((s) => s !== game.g.start)
     .sort((a, b) => Math.hypot(a.x - ship.x, a.y - ship.y) - Math.hypot(b.x - ship.x, b.y - ship.y))[0];
 
-  // basic nav should refuse an over-long leg
   const far = game.g.stations.slice().sort((a, b) => Math.hypot(b.x - ship.x, b.y - ship.y) - Math.hypot(a.x - ship.x, a.y - ship.y))[0];
   assert(addWaypoint(game, far.x, far.y) !== null, 'basic nav rejects a leg beyond its range');
 
-  // refit with a Tactical Navigator so we can reach the target in legs
   ship.cargo.push(mod('nav_tactical', 3));
   install(game, 'nav', ship.cargo.length - 1);
   assert(ship.slots.nav.id === 'nav_tactical' && ship.cargo.some((c) => c.id === 'nav_basic'), 'swap module moves old one to cargo');
   const st = shipStats(ship);
-  const path = astar(game.g, ship.x, ship.y, target.x, target.y, st.smart);
+  const pathCells = astar(game.g, ship.x, ship.y, target.x, target.y, st.smart);
   let prev = { x: ship.x, y: ship.y };
-  for (let i = 0; i < path.length; i++) {
-    const [x, y] = path[i];
-    const isLast = i === path.length - 1;
-    if (isLast || Math.hypot(path[i + 1][0] - prev.x, path[i + 1][1] - prev.y) > st.range) {
+  for (let i = 0; i < pathCells.length; i++) {
+    const [x, y] = pathCells[i];
+    const isLast = i === pathCells.length - 1;
+    if (isLast || Math.hypot(pathCells[i + 1][0] - prev.x, pathCells[i + 1][1] - prev.y) > st.range) {
       const err = addWaypoint(game, x, y);
       assert(err === null, `waypoint ${ship.plan.length} at ${x},${y}`);
       prev = { x, y };
     }
   }
-  ship.fuel = 1000; // keep the test about navigation, not economy
   ship.slots.utility = mod('aux_tank', 3);
-  ship.fuel = shipStats(ship).fuelCap;
+  ship.fuel = shipStats(ship).fuelCap; // keep the test about navigation, not economy
   engage(game);
   assert(ship.course && ship.docked === null, 'engage lays in a course and undocks');
 
@@ -1022,7 +1650,6 @@ function selftest() {
   assert(ship.x === target.x && ship.y === target.y, `arrived at ${target.name} after ${t.toFixed(1)}s`);
   assert(ship.docked === target, 'auto-docked on arrival');
 
-  // power management
   ship.cargo.push(mod('deep_scanner', 3));
   install(game, 'sensors', ship.cargo.length - 1);
   ship.cargo.push(mod('fusion_thruster', 3));
@@ -1035,27 +1662,276 @@ function selftest() {
 
   state.ui.view = 'bridge';
   const bridge = render(state, 80, 24).toPlain();
-
-  // drive a fresh game purely through key presses
-  const ks = { game: newGame(777), ui: newUI() };
-  const press = (name, extra = {}) => { handleKey(ks, name, { name, ...extra }); render(ks, 80, 24); };
-  render(ks, 80, 24);
-  press('s'); assert(ks.ui.mode === 'shop', 'S opens the market while docked'); press('escape');
-  press('down'); press('down'); press('down'); press('down'); // SHIELD slot
-  press('return'); assert(ks.ui.mode === 'swap', 'ENTER opens the refit list');
-  press('return'); assert(ks.game.ship.slots.shield && ks.game.ship.slots.shield.id === 'deflector', 'deflector fitted via keys');
-  press('m'); assert(ks.ui.view === 'map', 'M opens the nav map');
-  press('d', { shift: true }); press('d', { shift: true }); press('s');
-  press('return'); assert(ks.game.ship.plan.length === 1, 'ENTER adds a waypoint at the cursor');
-  press('e'); assert(ks.game.ship.course, 'E engages');
-  let kt = 0;
-  while (ks.game.ship.course && kt < 60) { update(ks.game, 0.05); kt += 0.05; }
-  assert(!ks.game.ship.course, `key-plotted course flown in ${kt.toFixed(1)}s`);
-  press('q'); assert(ks.ui.quitArm, 'Q asks for confirmation');
-  press('escape'); assert(!ks.ui.quitArm, 'other key cancels quit');
   console.log('\n--- MAP (mid-flight, 100x30) ---\n' + mid);
-  console.log('\n--- BRIDGE (80x24) ---\n' + bridge);
-  console.log('\nSELFTEST OK');
+  console.log('\n--- BRIDGE (80x24) ---\n' + bridge + '\n');
+}
+
+// Menus, saves, universes, options and controls, driven through key presses.
+function selftestShell(tmp) {
+  let clock = Date.UTC(2026, 11, 7, 12, 0, 0);
+  const now = () => (clock += 1000);
+  const mkState = (dir, seed = 12345) => newState({ dataDir: dir, seed, rnd: mulberry32(99), now });
+  const press = (s, name, extra = {}) => {
+    const r = handleKey(s, extra.str !== undefined ? extra.str : name, { name, ...extra });
+    processPending(s);
+    render(s, 80, 24);
+    return r;
+  };
+  const type = (s, text) => { for (const ch of text) press(s, ch === ' ' ? 'space' : ch.toLowerCase(), { str: ch }); };
+  const clear = (s) => { for (let i = 0; i < 25; i++) press(s, 'backspace'); };
+  const plain = (s) => render(s, 80, 24).toPlain();
+  const saveFile = (dir, folder) => path.join(dir, 'saves', folder, 'universe.json');
+  const savedAt = (dir, folder) => readSave(dir, folder).meta.savedAt;
+  const option = (s, label) => {
+    if (!s.ui.options) press(s, 'q');
+    while (OPTIONS[s.ui.options.sel] !== label) press(s, 'down');
+    return press(s, 'return');
+  };
+  const findTile = (g, type) => { const i = g.tiles.findIndex((t) => t === type); return { x: i % MW, y: (i / MW) | 0 }; };
+  const planets = (g) => [...g.pois.values()].filter((p) => p.type === T.PLANET);
+  const screens = [];
+
+  // --- main menu and name entry
+  const d1 = path.join(tmp, 'menu');
+  const s = mkState(d1);
+  assert(s.screen === 'menu' && s.menu.page === 'main' && plain(s).includes('New Universe'), 'launch shows the main menu');
+  assert(!mainItemEnabled(s, 0) && s.menu.sel === 1, 'Continue is disabled when there are no saves');
+  screens.push(['main menu', plain(s), 'Load Universe']);
+  press(s, 'return');
+  assert(s.entry && s.entry.steps.length === 2, 'New Universe asks for a universe and a captain name');
+  clear(s); press(s, 'return');
+  assert(s.entry && s.entry.step === 0 && s.entry.msg, 'an empty name cannot be accepted');
+  type(s, 'X'.repeat(25));
+  assert(s.entry.steps[0].value.length === NAME_MAX, `names stop at ${NAME_MAX} characters`);
+  press(s, 'escape');
+  assert(!s.entry && s.screen === 'menu', 'Esc leaves name entry');
+  press(s, 'return'); clear(s); type(s, 'Kazetor Sector'); press(s, 'return');
+  screens.push(['name entry', plain(s), 'Captain name']);
+  clear(s); type(s, 'Mara Voss'); press(s, 'return');
+  assert(s.screen === 'game' && fs.existsSync(saveFile(d1, 'kazetor-sector')), 'New Universe saves to saves/kazetor-sector/ immediately');
+  assert(s.game.universe.name === 'Kazetor Sector' && captainOf(s.game).name === 'Mara Voss' && s.game.seed === 12345, 'typed names and --seed are used');
+  const dup = newGame(5, 'Kazetor Sector', 'Ike Nor');
+  saveUniverse(d1, dup, now());
+  assert(dup.universe.folder === 'kazetor-sector-2', 'a duplicate universe name gets its own -2 folder');
+
+  // --- save and load round trip, mid-flight
+  const game = s.game, ship = game.ship;
+  ship.docked = null;
+  ship.docked = game.g.start;
+  buy(game, 0);
+  const pl = planets(game.g)[0];
+  ship.docked = null; ship.x = pl.x; ship.y = pl.y;
+  enterCell(game, shipStats(ship));
+  assert(pl.surveyed && pl.surveyed.by === game.captainId && ship.surveys === 1, 'first survey is credited to the captain');
+  let wpSet = false;
+  for (let dx = 3; dx <= 10 && !wpSet; dx++) for (const sy of [0, 2, -2]) if (!wpSet && addWaypoint(game, pl.x + dx, clamp(pl.y + sy, 0, MH - 1)) === null) wpSet = true;
+  for (let dx = -3; dx >= -10 && !wpSet; dx--) if (addWaypoint(game, pl.x + dx, pl.y) === null) wpSet = true;
+  assert(wpSet, 'a waypoint near the planet was plotted');
+  engage(game);
+  update(game, 0.3);
+  assert(ship.course, 'ship is mid-flight before saving');
+  const before = JSON.stringify(serializeUniverse(game, 'T'));
+  assert(saveUniverse(d1, game, now()) === null, 'mid-flight save succeeds');
+  const loaded = loadUniverse(d1, 'kazetor-sector');
+  assert(JSON.stringify(serializeUniverse(loaded, 'T')) === before,
+    'save then load restores ship, cargo, charts, surveys, station stock, course, log and times');
+  assert(fs.existsSync(path.join(d1, 'saves', 'kazetor-sector', 'universe.prev.json')), 'the previous save is kept as universe.prev.json');
+  let t = 0;
+  while ((ship.course || loaded.ship.course) && t < 120) { update(game, 0.05); update(loaded, 0.05); t += 0.05; }
+  assert(!ship.course && ship.x === loaded.ship.x && ship.y === loaded.ship.y && Math.abs(ship.fuel - loaded.ship.fuel) < 1e-9,
+    `a game loaded mid-flight arrives where the original does (${ship.x},${ship.y})`);
+
+  // --- options menu: pause, controls, autosave toggle, save & quit
+  enterGame(s, loadUniverse(d1, 'kazetor-sector'));
+  const g2 = s.game;
+  g2.ship.course = null;
+  g2.ship.x = g2.g.start.x; g2.ship.y = g2.g.start.y; g2.ship.docked = g2.g.start;
+  press(s, 'q');
+  assert(s.ui.options, 'Q opens the options menu');
+  screens.push(['options menu', plain(s), 'Save & quit to desktop']);
+  const tBefore = g2.time;
+  tick(s, 1);
+  assert(g2.time === tBefore, 'the game is paused while the options menu is open');
+  press(s, 'escape');
+  assert(!s.ui.options, 'Esc resumes');
+  tick(s, 0.1);
+  assert(g2.time > tBefore, 'the game runs again after resuming');
+  press(s, 'escape');
+  assert(s.ui.options, 'Esc on the bridge opens the options menu');
+  press(s, 'escape');
+  press(s, 'm'); press(s, 'q');
+  assert(s.ui.options && s.ui.view === 'map', 'Q opens the options menu from the nav map');
+  press(s, 'escape'); press(s, 'escape');
+  assert(!s.ui.options && s.ui.view === 'bridge', 'Esc on the map still goes back to the bridge');
+
+  option(s, 'Controls');
+  assert(s.controls && plain(s).includes('CONTROLS'), 'Controls opens from the options menu');
+  screens.push(['controls', plain(s), 'BRIDGE']);
+  press(s, 'escape');
+  assert(!s.controls && s.ui.options && s.screen === 'game', 'Esc on Controls returns to the options menu');
+  press(s, 'escape');
+
+  // autosave on dock
+  saveUniverse(d1, g2, now());
+  let at = savedAt(d1, 'kazetor-sector');
+  press(s, 'd'); press(s, 'd');
+  assert(g2.ship.docked && savedAt(d1, 'kazetor-sector') !== at, 'autosave ON: docking saves the game');
+  option(s, 'Autosave on dock');
+  assert(s.settings.autosaveOnDock === false && loadSettings(d1).autosaveOnDock === false, 'autosave toggled OFF and stored in settings.json');
+  press(s, 'escape');
+  at = savedAt(d1, 'kazetor-sector');
+  press(s, 'd'); press(s, 'd');
+  assert(g2.ship.docked && savedAt(d1, 'kazetor-sector') === at, 'autosave OFF: docking does not save');
+  assert(mkState(d1).settings.autosaveOnDock === false, 'the autosave setting survives a restart');
+  option(s, 'Autosave on dock');
+  press(s, 'escape');
+
+  // save game / quit without saving / save & quit
+  option(s, 'Save game');
+  assert(savedAt(d1, 'kazetor-sector') !== at, 'Save game saves');
+  press(s, 'escape');
+  const keptCredits = g2.ship.credits;
+  g2.ship.credits = 99999;
+  option(s, 'Quit without saving');
+  assert(s.confirm, 'Quit without saving asks first');
+  screens.push(['confirm', plain(s), 'Y: yes']);
+  assert(press(s, 'n') === undefined && !s.confirm && s.ui.options, 'N cancels quitting');
+  option(s, 'Quit without saving');
+  assert(press(s, 'y') === 'quit' && readSave(d1, 'kazetor-sector').meta.captain.credits === keptCredits,
+    'Y quits and the last save is unchanged');
+  press(s, 'escape'); // close options left open behind the confirm
+  assert(option(s, 'Save & quit to desktop') === 'quit' && readSave(d1, 'kazetor-sector').meta.captain.credits === 99999,
+    'Save & quit to desktop saves and quits');
+  press(s, 'escape');
+  option(s, 'Save & quit to main menu');
+  assert(s.screen === 'menu' && s.menu.page === 'main', 'Save & quit to main menu shows the main menu');
+  assert(mainItemEnabled(s, 0) && s.menu.sel === 0, 'Continue is offered once a living captain is saved');
+  press(s, 'down'); press(s, 'down'); press(s, 'down');
+  press(s, 'return');
+  assert(s.controls && s.screen === 'menu', 'Controls opens from the main menu');
+  for (let i = 0; i < 100; i++) press(s, 'down');
+  assert(plain(s).includes('CONTROLS SCREEN') && !plain(s).includes('  BRIDGE'), 'the controls screen scrolls to its last group');
+  press(s, 'up');
+  assert(s.controls.scroll === controlsLines().length - 21, 'scrolling back up responds at once');
+  press(s, 'escape');
+  assert(!s.controls && s.screen === 'menu' && s.menu.page === 'main', 'Esc on Controls returns to the main menu');
+
+  // --- death, the registry, and a new captain in the same universe
+  const d2 = path.join(tmp, 'death');
+  const sd = mkState(d2);
+  enterGame(sd, newGame(12345, 'Belmon Reach', 'Rex Doom'));
+  doSave(sd, null);
+  sd.settings.autosaveOnDock = false;
+  const dg = sd.game, rex = captainOf(dg), dpl = planets(dg.g)[1];
+  rex.record.wanted = 3; // stands in for future facts such as wanted level
+  dg.ship.docked = null; dg.ship.x = dpl.x; dg.ship.y = dpl.y;
+  enterCell(dg, shipStats(dg.ship));
+  const rock = findTile(dg.g, T.ASTEROID);
+  dg.ship.x = rock.x; dg.ship.y = rock.y; dg.ship.hull = 1;
+  enterCell(dg, shipStats(dg.ship));
+  processPending(sd);
+  assert(dg.over && rex.status === 'dead' && rex.death.cause === 'asteroid impact' && rex.death.near && rex.death.x === rock.x,
+    `captain marked dead with cause and place (near ${rex.death.near})`);
+  const wreck = dg.universe.world.wrecks[0];
+  assert(wreck && wreck.x === rock.x && wreck.y === rock.y && wreck.shipName === rex.shipName && wreck.modules.length > 0, 'a wreck is stored where the ship died');
+  assert(dg.universe.world.history.some((h) => h.type === 'lost' && h.captainId === rex.id), 'the loss is written into history');
+  const deadSave = readSave(d2, 'belmon-reach');
+  assert(deadSave.meta.captain === null && deadSave.meta.lost === 1, 'death is saved immediately, even with autosave off');
+  assert(gameFromSave(deadSave, 'belmon-reach') === null, 'a dead captain can never be loaded');
+  screens.push(['game over', plain(sd), 'SHIP DESTROYED']);
+  press(sd, 'return');
+  assert(sd.entry && sd.entry.steps.length === 1, 'Enter on game over asks for a new captain');
+  clear(sd); type(sd, 'Ada Nova'); press(sd, 'return');
+  const ng = sd.game, ada = captainOf(ng);
+  assert(ada.name === 'Ada Nova' && ng.ship.docked === ng.g.start && ng.ship.credits === 400 && !ng.over, 'the new captain starts fresh at the start station');
+  const knownCount = (g) => g.known.reduce((a, b) => a + b, 0);
+  assert(knownCount(ng.g) === knownCount(newGame(12345).g) && knownCount(ng.g) < knownCount(dg.g),
+    'the new captain does not inherit the dead captain\'s charts');
+  const npl = ng.g.pois.get(idx(dpl.x, dpl.y));
+  ng.ship.docked = null; ng.ship.x = npl.x; ng.ship.y = npl.y;
+  enterCell(ng, shipStats(ng.ship));
+  assert(npl.surveyed.by === rex.id && ng.ship.surveys === 0, 'a planet surveyed by the dead captain stays surveyed and pays nothing');
+  doSave(sd, null);
+  const reloaded = loadUniverse(d2, 'belmon-reach');
+  const regs = reloaded.universe.registry;
+  assert(regs.length === 2 && regs[0].status === 'dead' && regs[0].record.wanted === 3 && regs[1].name === 'Ada Nova',
+    'the registry keeps both captains, and the dead captain\'s record survives');
+  assert(reloaded.universe.world.wrecks.length === 1, 'the wreck is still part of the universe');
+
+  // --- Continue picks the newest universe with a living captain
+  const d3 = path.join(tmp, 'continue');
+  const a = newGame(1, 'Alpha Sector', 'Ann'); saveUniverse(d3, a, now());
+  const b = newGame(2, 'Beta Sector', 'Bo'); saveUniverse(d3, b, now());
+  const c = newGame(3, 'Gamma Sector', 'Cy'); captainLost(c, 'test'); saveUniverse(d3, c, now());
+  const sc = mkState(d3);
+  assert(continueTarget(sc).folder === 'beta-sector', 'Continue skips the newer universe that has no living captain');
+  press(sc, 'return');
+  assert(sc.screen === 'game' && captainOf(sc.game).name === 'Bo', 'Continue loads the most recent living captain');
+  option(sc, 'Save & quit to main menu');
+  press(sc, 'down'); press(sc, 'down'); press(sc, 'return'); // Load Universe
+  assert(sc.menu.page === 'list' && sc.menu.universes[0].folder === 'beta-sector', 'Load Universe lists newest first');
+  while (sc.menu.universes[sc.menu.listSel].folder !== 'gamma-sector') press(sc, 'down');
+  press(sc, 'return');
+  assert(sc.entry && sc.entry.intro.includes('no living captain'), 'loading a universe with no living captain asks for a new one');
+  press(sc, 'escape');
+
+  // --- unreadable saves and deleting
+  fs.mkdirSync(path.join(d3, 'saves', 'broken'), { recursive: true });
+  fs.writeFileSync(path.join(d3, 'saves', 'broken', 'universe.json'), 'this is not json');
+  const sx = mkState(d3);
+  press(sx, 'down'); press(sx, 'down'); press(sx, 'return');
+  assert(sx.menu.universes.some((u) => u.folder === 'broken' && u.error) && plain(sx).includes('unreadable'), 'a corrupt save shows as unreadable');
+  while (sx.menu.universes[sx.menu.listSel].folder !== 'broken') press(sx, 'down');
+  press(sx, 'return');
+  assert(sx.screen === 'menu' && sx.menu.msg && sx.menu.msg.style === S.bred, 'opening a corrupt save shows an error, no crash');
+  press(sx, 'd'); press(sx, 'n');
+  assert(fs.existsSync(path.join(d3, 'saves', 'broken')), 'N keeps the universe');
+  press(sx, 'd'); press(sx, 'y');
+  assert(!fs.existsSync(path.join(d3, 'saves', 'broken')), 'Y deletes the corrupt universe');
+  while (sx.menu.universes[sx.menu.listSel].folder !== 'alpha-sector') press(sx, 'up');
+  press(sx, 'd'); press(sx, 'y');
+  assert(!fs.existsSync(path.join(d3, 'saves', 'alpha-sector')) && sx.menu.universes.length === 2, 'Y deletes a universe folder');
+
+  // --- a long list scrolls
+  const d4 = path.join(tmp, 'list30');
+  for (let i = 0; i < 30; i++) saveUniverse(d4, newGame(1000 + i, `Test Universe ${i}`, 'Tester'), now());
+  const sl = mkState(d4);
+  press(sl, 'down'); press(sl, 'down'); press(sl, 'return');
+  assert(sl.menu.universes.length === 30 && sl.menu.universes[0].meta.name === 'Test Universe 29', 'all 30 universes are listed, newest first');
+  screens.push(['universe list', plain(sl), 'Test Universe 29']);
+  for (let i = 0; i < 29; i++) press(sl, 'down');
+  assert(plain(sl).includes('Test Universe 0 ') && !plain(sl).includes('Test Universe 29'), 'the list scrolls to its last entry');
+
+  // --- every key the game reacts to is in CONTROLS
+  const KEYS = 'abcdefghijklmnopqrstuvwxyz0123456789'.split('').concat(['up', 'down', 'left', 'right', 'return', 'escape', 'backspace', 'tab', 'space', '.', 'home']);
+  const contexts = {
+    bridge: [['Bridge', 'Docked', 'Any game view'], (k) => { k.game.ship.docked = null; }],
+    docked: [['Bridge', 'Docked', 'Any game view'], () => {}],
+    map: [['Nav map', 'Any game view'], (k) => { k.ui.view = 'map'; k.ui.cursor = { x: k.game.ship.x + 2, y: k.game.ship.y }; }],
+    list: [['Market and refit lists', 'Any game view'], (k) => { k.ui.mode = 'shop'; }],
+  };
+  const undocumented = [];
+  const dk = path.join(tmp, 'keys');
+  for (const [ctx, [groups, setup]] of Object.entries(contexts)) {
+    for (const k of KEYS) {
+      const ks = mkState(dk);
+      enterGame(ks, newGame(4242, 'Key Sector', 'Kit'));
+      setup(ks);
+      const snap = () => JSON.stringify({ ui: { ...ks.ui, routes: 0, routeKey: 0 }, ship: { ...ks.game.ship, docked: ks.game.ship.docked && ks.game.ship.docked.name },
+        log: ks.game.log.length, confirm: !!ks.confirm, controls: !!ks.controls, screen: ks.screen });
+      const s0 = snap();
+      handleKey(ks, k, { name: k });
+      if (snap() !== s0 && !CONTROLS.some((cn) => groups.includes(cn.group) && cn.ids && cn.ids.includes(k))) undocumented.push(`${ctx}:${k}`);
+    }
+  }
+  assert(!undocumented.length, 'every key the game reacts to is listed in CONTROLS' + (undocumented.length ? ': ' + undocumented.join(' ') : ''));
+
+  // --- screens fit 80x24 and help lines are not cut off
+  for (const [label, text, must] of screens) {
+    assert(text.includes(must) && text.split('\n').length === 24 && text.split('\n').every((l) => l.length <= 80), `${label} renders at 80x24`);
+  }
+  const long = ['bridge', 'docked', 'map', 'list', 'options', 'over', 'menu', 'universes', 'entry', 'controls'].filter((cx) => helpLine(cx).length > 78);
+  assert(!long.length, 'every help line fits in 80 columns' + (long.length ? ': ' + long.join(' ') : ''));
 }
 
 main();
