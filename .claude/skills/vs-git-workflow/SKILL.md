@@ -28,6 +28,10 @@ git branch -a --list '*task/VS-*' | sed -E 's/.*VS-([0-9]+).*/\1/' | sort -n | t
 
 No result means the next task is `VS-001`. Never reuse a number, even if a branch was deleted.
 
+### Parts of a big task
+
+An epic planned in parts (agreed for VS-003) uses one branch per part: `task/VS-NNN-P`, e.g. `task/VS-003-1` … `task/VS-003-4`. Each part is cut from `develop`, tested and merged on its own, exactly like a task. Commit messages use the part: `VS-003-1: ...`. The number command above still works (it reads `003` from `task/VS-003-2`), so the next new task after VS-003 is VS-004. Where this skill says `task/VS-NNN`, a part branch `task/VS-NNN-P` follows the same rules.
+
 ## 1. Start a task
 
 ```bash

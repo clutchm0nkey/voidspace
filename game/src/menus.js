@@ -3,7 +3,7 @@
 const { S } = require('./util');
 const { randomUniverseName, randomCaptainName } = require('./galaxy');
 const { newCaptainGame, newGame, captainOf, log, update } = require('./sim');
-const { loadSettings, saveUniverse, readSave, universeFromSave, gameFromSave, listUniverses } = require('./saves');
+const { loadSettings, saveUniverse, readSave, universeFromSave, gameFromSave, listUniverses, removeOldUniverses } = require('./saves');
 const { newUI } = require('./ui');
 
 // state = { screen: 'menu' | 'game', menu, game, ui, settings, dataDir, ... }
@@ -18,7 +18,8 @@ function newState(opts) {
   const state = { screen: 'menu', menu: null, game: null, ui: null, confirm: null, entry: null, controls: null,
     dataDir: opts.dataDir, seedArg: opts.seed == null ? null : opts.seed, rnd: opts.rnd, now: opts.now || (() => Date.now()),
     settings: loadSettings(opts.dataDir) };
-  openMainMenu(state);
+  const removed = removeOldUniverses(opts.dataDir);
+  openMainMenu(state, removed ? { text: `Removed ${removed} universe(s) made by an older version of the game.`, style: S.byellow } : null);
   return state;
 }
 

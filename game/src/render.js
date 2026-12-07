@@ -4,6 +4,7 @@ const { clamp, S, fit } = require('./util');
 const { Screen } = require('./screen');
 const { helpLine, controlsLines } = require('./controls');
 const { drawHud, drawBridge, drawMap, drawLogAndHelp, drawGameOver } = require('./ui');
+const { drawSystem } = require('./systemview');
 const { MAIN_ITEMS, OPTIONS, continueTarget, mainItemEnabled } = require('./menus');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -119,6 +120,7 @@ function drawGame(scr, state) {
   drawHud(scr, game, ui);
   const top = 2, bottom = scr.h - 7;
   if (ui.view === 'map') drawMap(scr, game, ui, top, bottom);
+  else if (ui.view === 'system') drawSystem(scr, game, ui, top, bottom);
   else drawBridge(scr, game, ui, top, bottom);
   drawLogAndHelp(scr, state);
   if (game.over) drawGameOver(scr, state);

@@ -1,15 +1,16 @@
 'use strict';
-// Drawing the game views: HUD, bridge, nav map, log and help line, game-over box.
+// Drawing the game views: HUD, bridge, system map, log and help line, game-over box.
 const { clamp, S, fit } = require('./util');
 const { SLOTS, SLOT_LABEL, SLOT_CODE, MAX_LEVEL, CATALOG, upgradeCost, buyPrice, shipStats } = require('./catalog');
 const { MW, MH, T, TILE, inb, idx } = require('./galaxy');
 const { astar, planRoute, routeEstimate } = require('./pathing');
 const { captainOf, poiAt } = require('./sim');
 const { helpLine } = require('./controls');
+const { targetLines } = require('./systemview');
 
 function newUI() {
   // options: the in-game options menu ({ sel }) while it is open; the game is paused meanwhile.
-  return { view: 'bridge', mode: 'slots', slotSel: 0, listSel: 0, cursor: null, tabIdx: -1, options: null, msg: null };
+  return { view: 'bridge', mode: 'slots', slotSel: 0, listSel: 0, cursor: null, tabIdx: -1, sysSel: 0, options: null, msg: null };
 }
 
 const SHIP_ART = [
@@ -52,9 +53,10 @@ function drawHud(scr, game, ui) {
   seg('DATA ', S.gray); seg(`${ship.surveys}`, S.bgreen);
 
   scr.put(1, 1, ' 1 BRIDGE ', ui.view === 'bridge' ? S.inv + S.bcyan : S.gray);
-  scr.put(12, 1, ' 2 NAV MAP ', ui.view === 'map' ? S.inv + S.bcyan : S.gray);
+  scr.put(12, 1, ' 2 SYS MAP ', ui.view === 'map' ? S.inv + S.bcyan : S.gray);
+  scr.put(24, 1, ' 3 LISTING ', ui.view === 'system' ? S.inv + S.bcyan : S.gray);
   const [txt, sty] = statusText(game);
-  scr.put(Math.max(25, scr.w - txt.length - 2), 1, txt, sty);
+  scr.put(Math.max(36, scr.w - txt.length - 2), 1, txt, sty);
 }
 
 function drawBridge(scr, game, ui, top, bottom) {
@@ -195,9 +197,10 @@ function drawMap(scr, game, ui, top, bottom) {
     let ch = ' ', sty = '';
     if (inb(mx, my)) {
       const i = idx(mx, my), t = g.tiles[i];
-      if (g.known[i]) { ch = TILE[t].ch; sty = TILE[t].st; }
-      if (overlay.has(i) && (t === T.SPACE || t === T.NEBULA || t === T.ASTEROID || !g.known[i])) [ch, sty] = overlay.get(i);
-      if (t !== T.SPACE && t !== T.NEBULA && t !== T.ASTEROID && overlay.has(i) && /\d/.test(overlay.get(i)[0])) [ch, sty] = overlay.get(i);
+      const open = t === T.SPACE || t === T.ORBIT || t === T.NEBULA || t === T.ASTEROID;
+      if (g.known[i]) { const p = g.pois.get(i); ch = (p && p.ch) || TILE[t].ch; sty = (p && p.st) || TILE[t].st; }
+      if (overlay.has(i) && (open || !g.known[i])) [ch, sty] = overlay.get(i);
+      if (!open && overlay.has(i) && /\d/.test(overlay.get(i)[0])) [ch, sty] = overlay.get(i);
       if (mx === ship.x && my === ship.y) { ch = '@'; sty = S.bold + S.bcyan; }
     } else { ch = ' '; }
     if (mx === cur.x && my === cur.y) sty = S.inv + (sty || S.white);
@@ -211,8 +214,9 @@ function drawMap(scr, game, ui, top, bottom) {
   const line = (t, s = S.white) => { if (y <= bottom) scr.put(sx, y++, fit(t, sw), s); };
   const ci = idx(cur.x, cur.y), p = g.pois.get(ci);
   line(`CURSOR ${cur.x},${cur.y}`, S.bold + S.bwhite);
-  line(g.known[ci] ? TILE[g.tiles[ci]].name : 'Uncharted', g.known[ci] ? TILE[g.tiles[ci]].st || S.white : S.gray);
-  line(p && g.known[ci] ? p.name + (p.type === T.PLANET ? (p.surveyed ? ' (surveyed)' : ' (unsurveyed)') : '') : '', S.bwhite);
+  const target = p && g.known[ci] && (p.body ? { kind: 'body', obj: p.body } : p.star ? { kind: 'star', obj: p.star } : { kind: 'station', obj: p });
+  if (target) targetLines(game, target, false).slice(0, 4).forEach(([t, s]) => line(t, s));
+  else line(g.known[ci] ? TILE[g.tiles[ci]].name : 'Uncharted', g.known[ci] ? TILE[g.tiles[ci]].st || S.white : S.gray);
   const leg = Math.hypot(cur.x - last.x, cur.y - last.y);
   const legOk = leg <= st.range && ship.plan.length < st.waypoints && preview;
   line(`Leg ${leg.toFixed(1)}/${st.range} ${legOk ? 'OK' : ship.plan.length >= st.waypoints ? 'FULL' : 'NO'}`, legOk ? S.bgreen : S.bred);
@@ -233,9 +237,10 @@ function drawMap(scr, game, ui, top, bottom) {
     line('ACTIVE COURSE', S.bold + S.bgreen);
     line(`${est.cells} cells, ${est.time.toFixed(0)}s left`, S.green);
   }
-  y = Math.max(y, bottom - 1);
-  line('@ship #stn o planet *star', S.gray);
-  line('% rocks ~ nebula', S.gray);
+  y = Math.max(y, bottom - 2);
+  line('@ship #stn *star :orbit', S.gray);
+  line('o planet O giant c moon', S.gray);
+  line('% asteroids ~ nebula', S.gray);
 }
 
 function drawGameOver(scr, state) {
@@ -262,6 +267,7 @@ function helpContext(state) {
   if (ui.options) return 'options';
   if (game.over) return 'over';
   if (ui.view === 'map') return 'map';
+  if (ui.view === 'system') return 'system';
   if (ui.mode !== 'slots') return 'list';
   return game.ship.docked ? 'docked' : 'bridge';
 }

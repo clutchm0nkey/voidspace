@@ -6,6 +6,7 @@ game/
   starship.js          entry point only: command line, terminal setup, the 50 ms loop (main)
   src/                 the game, one concern per module
   test/selftest.js     headless self-test (node game/starship.js --selftest)
+  test/systemstest.js  star system and world checks (VS-003), called by selftest.js
 ```
 
 ## Modules, in dependency order
@@ -17,17 +18,22 @@ A module may only `require` modules **above** it in this table. No cycles. Find 
 | `src/util.js` | `mulberry32`, `clamp`, `SQ2`, `E`, `S`, `fit` | Seeded RNG, maths helpers, ANSI styles, text fitting |
 | `src/screen.js` | `Screen` (`put`, `toAnsi`, `toPlain`) | Off-screen character buffer |
 | `src/catalog.js` | `SLOTS`, `CATALOG`, `mod`, `upgradeCost`, `buyPrice`, `shipStats` | Ship equipment and derived stats |
-| `src/galaxy.js` | `MW`, `MH`, `T`, `TILE`, `idx`, `inb`, `randomName`, `genGalaxy`, `nearStar` | World data and generation |
+| `src/resources.js` | `RESOURCES`, `DEPOSIT_TABLE`, `rollDeposits`, `depositText` | Resource catalog and deposit rules |
+| `src/galaxy.js` | `MW`, `MH`, `T`, `TILE`, `ROMAN`, `idx`, `inb`, `randomName`, `nearStar` | The flight grid: size, tile types, names |
+| `src/systemgen.js` | `genSystem`, `startReady`, `beltCell`, `polar`, `SYSTEM_GEN_VERSION` | One star system as data: stars, bands, bodies, stations, designations |
+| `src/world.js` | `genWorld`, `findSystem`, `buildGrid`, `baseCharts` | Galaxy -> sector -> system hierarchy; the flight grid built from a system |
 | `src/pathing.js` | `astar`, `planRoute`, `routeEstimate` | Navigation |
-| `src/sim.js` | `newUniverse`, `buildGalaxy`, `syncWorld`, `newCaptainGame`, `newGame`, `captainLost`, `update`, `engage`, `enterCell`, station services | Rules and simulation. Never touches the disk. |
-| `src/saves.js` | `saveUniverse`, `readSave`, `gameFromSave`, `universeFromSave`, `loadUniverse`, `listUniverses`, `deleteUniverse`, `loadSettings`, `saveSettings` | Disk: universes and settings |
+| `src/sim.js` | `newUniverse`, `enterSystem`, `bodyKnowledge`, `survey`, `newCaptainGame`, `newGame`, `captainLost`, `update`, `engage`, `enterCell`, station services | Rules and simulation. Never touches the disk. |
+| `src/saves.js` | `saveUniverse`, `readSave`, `gameFromSave`, `universeFromSave`, `loadUniverse`, `listUniverses`, `deleteUniverse`, `removeOldUniverses`, `loadSettings`, `saveSettings` | Disk: universes and settings |
 | `src/controls.js` | `CONTROLS`, `helpLine`, `controlsLines` | The one list of keys (controls screen + help line) |
+| `src/systemview.js` | `systemRows`, `targetLines`, `drawSystem`, `moveSystemSel`, `selectedTarget` | System listing view (key 3) and body/star/station descriptions |
 | `src/ui.js` | `newUI`, `drawHud`, `drawBridge`, `drawMap`, `drawLogAndHelp`, `drawGameOver`, `swapOptions`, `shopRows` | Drawing the game views (read-only) |
 | `src/menus.js` | `newState`, `openMainMenu`, `enterGame`, `tick`, `processPending`, `startNewUniverse`, `recruitCaptain`, `playUniverse`, `OPTIONS` | App state and flows above the game |
 | `src/render.js` | `render`, `drawGame`, `drawOptions`, menu / entry / controls / confirm screens | Picks what to draw each frame |
 | `src/input.js` | `handleKey` → `handleConfirm`, `handleEntry`, `handleControls`, `handleMenu`, `handleOptions`, `handleGameKey` | Key → action, per screen, overlay, view and mode |
 | `starship.js` | `main` | Terminal and loop only |
 | `test/selftest.js` | `selftest`, `selftestNavigation`, `selftestShell` | May require anything |
+| `test/systemstest.js` | `selftestSystems` | May require anything |
 
 Each module exports only what other modules or the tests use; everything else stays private to the file. When a new function is needed by a module above it, that is a sign it is in the wrong file.
 
@@ -35,14 +41,17 @@ Each module exports only what other modules or the tests use; everything else st
 
 - **App state** `state = { screen: 'menu' | 'game', menu, game, ui, confirm, entry, controls, settings, dataDir, seedArg, rnd, now }`. Never saved.
   - `confirm` (Y/N question), `entry` (typing a name) and `controls` are overlays, handled before any screen.
-- **`game`** = `{ seed, universe, captainId, g (galaxy), ship, log, time, over, flags, pending }`: the living captain's game.
+- **`game`** = `{ seed, universe, captainId, systemId, g (flight grid of the current system), ship, knowledge, log, time, over, flags, pending }`: the living captain's game.
   - `game.time` is the captain's play time; `game.universe.time` is the universe clock and keeps running across captains.
   - `pending` is how `sim.js` asks the app to save (`deathSave`, `dockSave`). `processPending` in `menus.js` decides.
-- **`universe`** = `{ name, folder, seed, time, nextCaptainId, registry, world: { surveyed, shops, wrecks, history } }`: outlives captains.
-  - While playing, surveyed planets and station stock live on `game.g`; `syncWorld(game)` copies them into `universe.world` before a save or a new captain.
+  - `knowledge` = `{ systems: { [systemId]: { charts, orbits } }, surveyed: [bodyId] }`: what this captain knows. `g.known` is the current system's `charts`.
+- **`universe`** = `{ name, folder, seed, time, nextCaptainId, registry, world: { galaxy, surveyed, wrecks, history } }`: outlives captains.
+  - `world.galaxy` = `{ generator, size, sectors: [{ id, name, systems: [system] }], start: { sectorId, systemId, stationId } }`. Systems are generated once and stored.
+  - `world.surveyed[bodyId]` = `{ by, time }`: the first survey in the universe (only that one pays).
+  - Stations in `game.g` *are* the stored world objects, so shop changes need no copying.
   - `registry`: one entry per captain ever. `record: {}` is where future facts (wanted level, bounties, reputation) go so they survive death.
-- **`ui`** = `{ view, mode, slotSel, listSel, cursor, tabIdx, options }`: presentation only, never saved.
-- Anything that must survive a save belongs in `game.ship`, `universe`, or the captain's charts (`g.known`).
+- **`ui`** = `{ view: 'bridge' | 'map' | 'system', mode, slotSel, listSel, cursor, tabIdx, sysSel, options }`: presentation only, never saved.
+- Anything that must survive a save belongs in `game.ship`, `universe`, or `game.knowledge`.
 
 ## Saves on disk
 
@@ -53,7 +62,8 @@ Each module exports only what other modules or the tests use; everything else st
     universe.json              the whole universe (meta, universe, living captain or null)
     universe.prev.json         the save before that
 ```
-- The galaxy is never saved: `buildGalaxy(universe)` regenerates it from the seed and applies `world`.
+- The generated world **is** saved (`world.galaxy`) and never regenerated; each system records `version` (the generator that made it). The flight grid is rebuilt from it by `buildGrid`.
+- Save format is version 2 (VS-003). Readable version-1 universes are deleted at start-up by `removeOldUniverses` (decision of 2026-12-07); unreadable folders are left alone.
 - Writes go to `.tmp`, the old file is copied to `.prev`, then the tmp is renamed in (`writeJsonAtomic`).
 - A format change needs a new `SAVE_VERSION` and a migration in `readSave`; never silently change the meaning of a field.
 
@@ -65,6 +75,7 @@ Each module exports only what other modules or the tests use; everything else st
 - `update(game, dt)` is the only place time advances; `dt` is capped at 0.2 s. `tick(state, dt)` calls it only when nothing is paused.
 - Every frame is a full redraw from state. No partial screen patches.
 - Death is final: a dead captain is never loaded. The universe is saved at the moment of death.
-- Galaxy generation must stay identical for a given seed (saves depend on it). See `stages/01_design/references/procedural-generation.md`.
+- The same seed and `SYSTEM_GEN_VERSION` must give an identical system. A change to generation output bumps `SYSTEM_GEN_VERSION`. See `stages/01_design/references/procedural-generation.md`.
+- Designations (`Name A III b`) are fixed at generation and never change.
 - Every key `handleGameKey` reacts to is listed in `CONTROLS` (the self-test enforces it).
 - Dependencies only point up the module table (checked in the build stage).

@@ -4,10 +4,11 @@ const { clamp, S } = require('./util');
 const { SLOTS, CATALOG, shipStats } = require('./catalog');
 const { MW, MH, T, idx } = require('./galaxy');
 const { captainOf, log, poiAt, addWaypoint, engage, allStop, dock, refuel, repair, upgrade, buy, sell,
-  install, emergencyTow } = require('./sim');
+  install, emergencyTow, bodyKnowledge } = require('./sim');
 const { saveSettings, listUniverses, deleteUniverse } = require('./saves');
 const { controlsLines } = require('./controls');
 const { swapOptions, shopRows } = require('./ui');
+const { moveSystemSel, selectedTarget } = require('./systemview');
 const { MAIN_ITEMS, OPTIONS, NAME_MAX, openMainMenu, continueTarget, mainItemEnabled, doSave,
   startNewUniverse, recruitCaptain, playUniverse } = require('./menus');
 
@@ -143,6 +144,24 @@ function handleGameKey(state, str, key) {
   }
   if (name === 'q') { ui.options = { sel: 0 }; return; }
 
+  if (ui.view === 'system') {
+    switch (name) {
+      case 'up': moveSystemSel(game, ui, -1); return;
+      case 'down': moveSystemSel(game, ui, 1); return;
+      case 'return': case 'enter': {
+        const t = selectedTarget(game, ui);
+        if (!t) return;
+        if (t.kind === 'body' && bodyKnowledge(game, t.obj) === 'unknown') return log(game, 'That body is uncharted. Fly closer to detect it.', S.byellow);
+        ui.view = 'map';
+        ui.cursor = { x: t.obj.x, y: t.obj.y };
+        return;
+      }
+      case 'm': case '2': ui.view = 'map'; if (!ui.cursor) ui.cursor = { x: ship.x, y: ship.y }; return;
+      case 'escape': case '1': ui.view = 'bridge'; return;
+    }
+    return;
+  }
+
   if (ui.view === 'map') {
     const step = key.shift ? 5 : 1;
     const mv = { up: [0, -1], w: [0, -1], down: [0, 1], s: [0, 1], left: [-1, 0], a: [-1, 0], right: [1, 0], d: [1, 0] }[name];
@@ -168,6 +187,7 @@ function handleGameKey(state, str, key) {
         return;
       }
       case 'escape': case 'm': case '1': ui.view = 'bridge'; return;
+      case '3': ui.view = 'system'; return;
       case 'b': emergencyTow(game); return;
     }
     return;
@@ -228,6 +248,7 @@ function handleGameKey(state, str, key) {
       if (!ship.plan.length) ui.cursor = { x: ship.x, y: ship.y };
       ui.tabIdx = -1;
       return;
+    case '3': ui.view = 'system'; return;
     case 'x': allStop(game); return;
     case 'b': emergencyTow(game); return;
   }

@@ -1,0 +1,884 @@
+TASK/VS-003 — PROCEDURAL GALAXY & STAR SYSTEM GENERATION
+Feature Specification
+Code-agnostic requirements document
+
+TASK ID: VS-003
+FEATURE: Procedural Galaxy & Star System Generation
+CATEGORY: World Generation / Exploration / Gameplay Systems
+PRIORITY: Core gameplay feature
+STATUS: Requirements specification
+SCOPE: Galaxy maps, sectors, orbital star systems, celestial bodies, factions, resources, anomalies, exploration, persistence and inter-system travel.
+
+======================================================================
+1. FEATURE OVERVIEW
+======================================================================
+
+The objective of VS-003 is to define a procedurally generated galaxy that serves as the primary explorable world of the game.
+
+The galaxy is represented using ASCII characters and divided into a grid of sectors. Each sector contains its own smaller grid of star systems. Each star system is itself spatially structured: stars, planets, moons and other bodies must be arranged into meaningful orbital relationships rather than placed randomly in a flat map.
+
+The game takes inspiration from the open-ended exploration and emergent gameplay of Dwarf Fortress Adventure Mode, adapted to a science-fiction setting.
+
+The generated world must provide:
+- A hierarchical map: Galaxy -> Sector -> Star System -> Orbits and celestial bodies -> Points of interest.
+- Distinct regional resource profiles.
+- Faction ownership, influence and disputed territory.
+- Star systems with coherent orbital layouts.
+- Planetary naming conventions that associate planets with their parent star.
+- Anomalies and exploration opportunities.
+- Progression-gated travel using a Shift Drive and Shift Fuel.
+- Persistent, reproducible generation.
+
+Core design principles:
+1. Procedural variety: each generated galaxy should offer a different experience.
+2. Hierarchical navigation: each map level has a clear purpose and scale.
+3. Meaningful geography: location and orbital position have gameplay consequences.
+4. Orbital coherence: system maps must communicate which bodies orbit which stars.
+5. Resource identity: different regions should encourage exploration.
+6. Faction influence: systems should feel politically and economically connected.
+7. Progression through exploration: travel beyond the starting system requires technology and fuel.
+8. Emergent gameplay: factions, resources, anomalies and dangers should create opportunities for unexpected encounters.
+
+======================================================================
+2. GALAXY GENERATION
+======================================================================
+
+The galaxy is the highest-level representation of the game world. It is divided into a rectangular grid of sectors. Each grid position represents one sector, with its own properties and star systems.
+
+2.1 Galaxy dimensions
+
+The generation system must support configurable galaxy sizes.
+
+Initial size targets:
+- Small: 5 x 5 sectors (25 total).
+- Medium: 10 x 10 sectors (100 total).
+- Large: 15 x 15 sectors (225 total).
+- Custom: configurable dimensions.
+
+The initial target is a 5 x 5 galaxy. The design must not fundamentally restrict future larger sizes.
+
+2.2 ASCII galaxy representation
+
+The galaxy must be represented as a navigable ASCII map. Each sector occupies one position in the galaxy grid and has a recognizable visual representation.
+
+Illustrative example:
+
+       GALACTIC MAP
+     A   B   C   D   E
+   +---+---+---+---+---+
+ 1 | . | # | . | . | # |
+   +---+---+---+---+---+
+ 2 | . | . | # | . | . |
+   +---+---+---+---+---+
+ 3 | # | . | @ | # | . |
+   +---+---+---+---+---+
+ 4 | . | # | . | . | . |
+   +---+---+---+---+---+
+ 5 | . | . | # | . | # |
+   +---+---+---+---+---+
+
+Illustrative legend:
+. = unexplored or uncharted sector
+# = known sector with notable points of interest
+@ = player's current sector
+
+The final map should support additional symbols for faction territory, discovered anomalies, dangerous regions, resource-rich regions and other relevant information. Symbols must be documented in an in-game legend and remain readable in a terminal.
+
+2.3 Galaxy-level properties
+
+Every generated galaxy must have:
+- Unique galaxy identifier.
+- Galaxy name.
+- Configurable dimensions.
+- Generation seed.
+- Collection of sectors.
+- Galaxy-wide faction distribution.
+- Distribution of resources and special regions.
+- Starting location.
+- Record of discovered and unexplored sectors.
+
+The seed must allow the original generated galaxy to be reproduced consistently, subject to documented generation-version rules.
+
+2.4 Galaxy topology
+
+Sector placement must be meaningful rather than entirely uniform or random. Generation should consider:
+- Connected and disconnected regions.
+- Dense and sparse star regions.
+- Resource-rich areas.
+- Dangerous frontier regions.
+- Faction-controlled territories.
+- Unclaimed or disputed territories.
+- Rare and unusual sectors.
+
+The galaxy should not be a uniform distribution of equivalent sectors.
+
+======================================================================
+3. SECTOR GENERATION
+======================================================================
+
+Each sector is a subdivision of the galaxy and contains a smaller grid of star systems. A sector is a miniature navigable map.
+
+3.1 Sector grid
+
+Initial target: a 5 x 5 system-position grid per sector. The number of positions and actual populated systems should be configurable. Empty positions are permitted; not every grid cell must contain a system.
+
+Illustrative example:
+
+       SECTOR C3
+       A   B   C   D   E
+     +---+---+---+---+---+
+   1 | . | S | . | . | S |
+     +---+---+---+---+---+
+   2 | . | . | S | . | . |
+     +---+---+---+---+---+
+   3 | S | . | @ | . | S |
+     +---+---+---+---+---+
+   4 | . | S | . | S | . |
+     +---+---+---+---+---+
+   5 | . | . | S | . | . |
+     +---+---+---+---+---+
+
+S = star system
+@ = player's current system
+. = empty space
+
+3.2 Sector properties
+
+Every sector must have:
+- Unique sector identifier.
+- Galaxy grid coordinates.
+- Sector name.
+- Primary classification and optional secondary characteristics.
+- Resource profile.
+- Star system collection.
+- Controlling faction or faction influence.
+- Danger rating.
+- Exploration status.
+- Special environmental characteristics.
+
+3.3 Sector classifications
+
+Suggested classifications:
+- Standard: balanced distribution of systems and resources.
+- Industrial: increased industrial and manufactured resources.
+- Mining: high mineral and asteroid abundance.
+- Agricultural: increased biological and organic resources.
+- Nebula: unusual environmental conditions and visibility.
+- Frontier: sparse population and limited infrastructure.
+- Military: strong faction presence and military installations.
+- Pirate Territory: increased pirate activity and hostile encounters.
+- Ancient Ruins: increased probability of alien structures and artifacts.
+- Resource-Rich: higher abundance of uncommon resources.
+- Dead Zone: sparse systems and limited resources.
+- Uncharted: unknown or poorly documented territory.
+
+A sector may have a primary classification and secondary characteristics, such as Mining Frontier or Nebula with Ancient Ruins.
+
+3.4 Sector-specific resources
+
+Every sector must provide access to resources beyond the basic resources that can potentially be found throughout the galaxy.
+
+Examples of specialised resources:
+- Rare metals.
+- Exotic minerals.
+- Advanced crystalline materials.
+- Unusual biological compounds.
+- Radioactive materials.
+- Exotic gases.
+- Ancient technological components.
+- Rare fuel materials.
+- Organic compounds.
+
+Sector-level resource profiles describe regional abundance; they do not guarantee that every system contains those resources. Actual deposits are assigned at system and celestial-body level.
+
+======================================================================
+4. STAR SYSTEM GENERATION AND ORBITAL STRUCTURE
+======================================================================
+
+Every star system is an independent location within a sector. It contains stars, planets, moons and other bodies, plus resources, faction presence, anomalies and encounters.
+
+A critical requirement of VS-003 is that star systems must be structured around orbits. The system map must not be a collection of stars and planets placed at arbitrary, unrelated coordinates. The player must be able to understand the orbital hierarchy and which star or body another object belongs to.
+
+4.1 Star system properties
+
+Every star system must have:
+- Unique system identifier.
+- System name.
+- Parent sector identifier.
+- Grid coordinates within its sector.
+- System classification.
+- One or more stars.
+- Defined orbital structure.
+- A collection of planets and other celestial bodies.
+- Asteroid belts, where applicable.
+- Resource distribution.
+- Controlling faction and any additional faction presence.
+- Anomaly and point-of-interest collection.
+- Danger rating.
+- Exploration status.
+
+4.2 Orbital hierarchy
+
+The system's celestial objects must be organised into explicit orbital relationships.
+
+At minimum, the model must distinguish:
+- The system's central star or stellar group.
+- Primary orbits around a star or stellar barycentre.
+- Planets assigned to a specific primary orbit.
+- Moons assigned to a parent planet.
+- Rings and asteroid belts associated with a star, planet or defined orbital band.
+- Comets and other bodies with their own orbital paths, where supported.
+- Artificial objects and anomalies with a defined location or parent body where applicable.
+
+Every orbiting object must have an identifiable parent or orbital reference. A planet must not simply exist as an unassociated object somewhere on the system map.
+
+For multiple-star systems, generation must identify the relevant orbital arrangement. Examples include:
+- S-type orbits: a planet orbits one star in a multiple-star system.
+- P-type or circumbinary orbits: a planet orbits around a pair or group of stars.
+- More complex arrangements for rare systems, if supported.
+
+The generator does not need to simulate real astrophysics in full. It must, however, create plausible, internally consistent orbital layouts and preserve the relationships in the generated world data.
+
+4.3 Orbit bands and spacing
+
+Each system should have an ordered set of orbital bands or positions. These represent relative distance from the central star or stellar group.
+
+The orbital layout should:
+- Establish an understandable inner-to-outer ordering.
+- Avoid assigning multiple unrelated planets to the same exact orbit unless the system explicitly supports co-orbital objects.
+- Allow empty or unoccupied orbital bands.
+- Allow asteroid belts and other orbital regions between planetary orbits.
+- Allow inner, habitable-zone and outer-system regions to influence body types and conditions.
+- Support system-specific variation in the number and spacing of orbits.
+- Avoid visually overlapping labels or objects in the ASCII representation.
+
+Orbital distance should influence generated characteristics such as temperature, radiation exposure, ice likelihood, atmospheric retention and potential habitability. These are generation relationships, not a requirement for detailed astrophysical simulation.
+
+4.4 Orbital ASCII representation
+
+The system map must communicate orbital structure visually. It should show the star or stellar group at the centre or clearly marked focal position, with planets and other bodies associated with ordered orbit tracks or orbit bands.
+
+Illustrative top-down example (not a required exact rendering):
+
+                 (E)  D
+            .----------------.
+         (D) |                |
+       .-----|----------------|-----.
+    (C)      |       *        |       C
+       '-----|----------------|-----'
+         (B) |                |
+            '----------------'
+                 (A)  B
+
+A clearer alternative may use a compact orbital listing alongside the ASCII map:
+
+STAR SYSTEM: SOLARA
+Primary star: Solara A (G-type)
+
+Orbit 01: Inner orbit — Solara A
+Orbit 02: Planet Solara A I — rocky
+Orbit 03: Planet Solara A II — terrestrial
+Orbit 04: Asteroid Belt — Solara Belt I
+Orbit 05: Planet Solara A III — gas giant
+  Moon: Solara A III a
+  Moon: Solara A III b
+Orbit 06: Planet Solara A IV — ice world
+
+The actual display may use concentric rings, orbit lanes, a structured list, or a combination. Regardless of presentation, it must make parent-star and parent-body relationships unambiguous. The system map must not imply that objects are randomly scattered or lack orbital order.
+
+4.5 Multiple stars
+
+Systems may contain one or more stars:
+- Single star.
+- Binary.
+- Trinary.
+- Multiple (four or more).
+- Unusual or exotic stellar configurations.
+
+For each star, record:
+- Name/designation.
+- Star type.
+- Size.
+- Temperature classification.
+- Luminosity.
+- Age.
+- Stability.
+- Its role in the system's orbital hierarchy.
+
+For multiple-star systems, the orbital map and body associations must indicate whether a planet orbits an individual star or the combined stellar group. Generation should avoid contradictory parentage.
+
+4.6 Planet generation
+
+Each system may contain zero or more planets. Planet type and conditions should be influenced by the parent star, orbital distance, system configuration and other system properties.
+
+Suggested planet classifications:
+- Terrestrial.
+- Desert.
+- Oceanic.
+- Ice.
+- Volcanic.
+- Gas Giant.
+- Toxic.
+- Barren.
+- Habitable.
+- Artificial.
+- Exotic.
+
+Each planet should support:
+- Name and astronomical designation.
+- Parent star or stellar group.
+- Orbital position or band.
+- Planet classification.
+- Size.
+- Gravity.
+- Atmospheric composition.
+- Temperature.
+- Environmental hazards.
+- Resource deposits.
+- Biological presence.
+- Faction ownership or influence.
+- Surface points of interest.
+
+Not every system needs planets. Planetary distribution should be varied but coherent with the star and orbital configuration.
+
+4.7 Planet and moon naming conventions
+
+Planets must be named using a consistent astronomical naming culture that ties them to their parent star. Names must not be generated as unrelated random labels that lose the parent-star relationship.
+
+The preferred default is a familiar star-catalogue / Roman-numeral convention:
+- The star or primary stellar group has a system name and stellar designation.
+- Planets receive the system/star designation followed by a Roman numeral, ordered by orbital distance.
+- The innermost planet is designated I, the next II, then III, IV, and so on.
+- The numeral sequence must follow the game's defined convention consistently. If the game chooses to reserve a designation for the star itself, this must be documented and applied universally.
+- Moons use the parent planet's designation plus lowercase letters in discovery/designation order: a, b, c, etc.
+- Additional stars in a multiple-star system use stellar suffixes such as A, B, C, where appropriate.
+- Generated display names may combine a readable proper name with the formal designation, but the formal parent relationship must remain visible.
+
+Example:
+
+System name: Asterion
+Primary star: Asterion A
+Secondary star (if present): Asterion B
+
+Planets orbiting Asterion A:
+- Asterion A I
+- Asterion A II
+- Asterion A III
+
+Moons of Asterion A III:
+- Asterion A III a
+- Asterion A III b
+
+For a circumbinary planet:
+- Asterion AB I
+- Asterion AB II
+
+This is an illustrative convention, not a claim that all real astronomical catalogues use one universal scheme. The game must choose one canonical scheme and use it consistently.
+
+Planetary designations must remain stable after generation. Discovering a planet, renaming it informally, or changing map visibility must not silently change its formal designation. If planets are numbered by orbital order, generation must establish the final orbital ordering before assigning the formal numbers.
+
+4.8 Other celestial bodies
+
+Star systems should also support:
+- Natural satellites and moons.
+- Planetary rings.
+- Asteroid belts.
+- Individual asteroids.
+- Comets.
+- Space debris fields.
+- Space stations.
+- Artificial megastructures.
+- Abandoned installations.
+
+Asteroid belts should be important mining and resource locations. Belts must have an orbital band or parent-body relationship where applicable.
+
+======================================================================
+5. FACTIONS AND TERRITORIAL CONTROL
+======================================================================
+
+Factions provide the political and economic structure of the galaxy. Every star system should have a controlling faction or an ownership state such as unclaimed, disputed, neutral or abandoned.
+
+5.1 Faction properties
+
+Every faction should have:
+- Unique faction identifier.
+- Faction name.
+- Faction classification.
+- Government or leadership structure.
+- Territorial influence.
+- Controlled sectors and star systems.
+- Resource interests.
+- Economic characteristics.
+- Diplomatic relationships.
+- Military strength.
+- Attitude towards the player.
+
+5.2 Suggested faction classifications
+
+- Interstellar Government.
+- Corporate Conglomerate.
+- Military Alliance.
+- Pirate Syndicate.
+- Independent Colonies.
+- Religious Order.
+- Scientific Collective.
+- Alien Civilisation.
+- Mercenary Organisation.
+
+5.3 System ownership states
+
+A system should support:
+- Fully controlled by one faction.
+- Contested by multiple factions.
+- Neutral.
+- Unclaimed.
+- Abandoned.
+- Hostile or inaccessible territory.
+
+The controlling faction should influence trade, station access, extraction opportunities, security and patrol activity, hostile encounters, missions, local laws and restrictions.
+
+5.4 Faction distribution
+
+Faction placement should be generated at galaxy level and influence sector and system generation:
+- Large factions should generally control connected territories.
+- Smaller factions should occupy limited regions.
+- Independent systems may exist between major territories.
+- Pirate activity should be more common in frontier and weakly controlled regions.
+- Disputed systems should occur near competing faction borders.
+
+The system must allow future faction expansion, territorial conflict and changes in system ownership without regenerating the galaxy.
+
+======================================================================
+6. ANOMALIES AND POINTS OF INTEREST
+======================================================================
+
+Anomalies provide exploration objectives and make systems interesting. An anomaly is a discoverable location or event within a star system. Multiple anomalies may exist in one system.
+
+6.1 Anomaly categories
+
+- Wreckage: destroyed ships, abandoned vessels.
+- Combat: pirate hideouts, active battles, hostile fleets.
+- Alien: ancient artifacts, alien structures, unknown technology.
+- Scientific: unusual energy signatures, spatial disturbances.
+- Resource: rare deposits, unusual asteroid formations.
+- Distress: emergency signals, stranded vessels.
+- Derelict: abandoned stations, research facilities.
+- Environmental: radiation anomalies, gravitational disturbances.
+- Historical: lost colonies, ancient battle sites.
+
+6.2 Anomaly properties
+
+Every anomaly should have:
+- Unique identifier.
+- Name.
+- Classification.
+- Parent system identifier.
+- Location within the system and, where applicable, association with an orbit or celestial body.
+- Discovery status.
+- Danger rating.
+- Resource rewards, where applicable.
+- Potential combat encounters.
+- Potential narrative or exploration outcomes.
+
+6.3 Anomaly discovery
+
+Anomalies should not necessarily be visible immediately. Discovery may require scanning equipment, specific technology, proximity, signal investigation, missions or faction-related clues.
+
+6.4 Anomaly rewards and risks
+
+Potential rewards include salvage, rare crafting components, Shift technology, ancient technology, research data, trade goods, unique equipment, information about nearby systems and faction reputation.
+
+Risks may include hostile encounters, environmental hazards and resource loss.
+
+======================================================================
+7. RESOURCE GENERATION
+======================================================================
+
+Resources are the economic foundation of exploration, survival and progression. The galaxy has a shared baseline resource pool, while sectors and systems provide specialised resources.
+
+7.1 Resource hierarchy
+
+Level 1 — Galaxy-wide basics:
+Common resources potentially found throughout the galaxy, such as common metals, basic minerals, common gases and organic materials.
+
+Level 2 — Sector-specific resources:
+Resources associated with regional geology and environmental characteristics, such as rare minerals, exotic gases and specialised biological compounds.
+
+Level 3 — System-specific resources:
+Resources tied to individual planets, moons, asteroids and anomalies, such as planetary deposits, unusual asteroid materials and alien technological components.
+
+7.2 Resource distribution rules
+
+- Basic resources should have relatively broad availability.
+- Specialised resources should have limited regional distribution.
+- Rare resources should be uncommon and encourage exploration.
+- Some resources should only be available through specific celestial bodies.
+- Some resources should only be obtainable from anomalies or salvage.
+- Resource abundance should vary between systems.
+- Sector classification should influence resource generation.
+- Orbital and planetary characteristics may influence which deposits are plausible.
+
+7.3 Resource discovery
+
+The player should not automatically know every available resource. Discovery should be supported through system scanning, planetary surveys, asteroid analysis, anomaly investigation, faction intelligence and trade information.
+
+The game must distinguish between resources that exist and resources the player knows about.
+
+======================================================================
+8. TRAVEL AND SHIFT DRIVE PROGRESSION
+======================================================================
+
+Inter-system and inter-sector travel is an important progression system. Initially, the player is restricted to conventional movement within their starting star system.
+
+8.1 Conventional movement
+
+Before obtaining a Shift Drive, the player can:
+- Navigate within their current star system.
+- Travel between local celestial bodies and orbital locations.
+- Visit planets, moons and asteroid belts.
+- Investigate anomalies.
+- Dock at accessible stations.
+- Trade and gather resources.
+
+Conventional movement must not permit inter-system or inter-sector travel.
+
+8.2 Shift Drive acquisition
+
+The Shift Drive is ship technology that enables travel between star systems. Acquisition methods may include:
+- Purchasing from suitable stations or factions.
+- Crafting through a suitable manufacturing system.
+- Discovering technology through anomalies.
+- Salvaging from destroyed or abandoned ships.
+- Completing faction missions or technology objectives.
+
+It should represent a meaningful progression milestone.
+
+8.3 Shift Fuel
+
+Shift Fuel is a specialised resource consumed when using the Shift Drive. It may be obtained by:
+- Purchasing from stations and traders.
+- Harvesting from suitable celestial bodies.
+- Mining specialised deposits.
+- Processing raw materials.
+- Crafting through manufacturing facilities.
+- Salvaging from wreckage or anomalies.
+
+8.4 Shift travel requirements
+
+A successful shift journey requires:
+1. An installed and functional Shift Drive.
+2. Sufficient Shift Fuel.
+3. A valid destination.
+4. Any additional restrictions imposed by the destination or journey.
+
+Fuel costs may depend on distance, ship characteristics, Shift Drive quality, destination conditions and environmental modifiers. Exact formulas and balance values are outside this requirements specification.
+
+8.5 Travel restrictions
+
+The travel system must support:
+- Intra-system movement without a Shift Drive.
+- Inter-system travel with a Shift Drive.
+- Inter-sector travel with a Shift Drive.
+- Fuel consumption per journey.
+- Insufficient fuel preventing travel.
+- Damaged or disabled Shift Drives preventing travel.
+- Future upgrades improving travel efficiency.
+
+The player should be able to identify reachable destinations and understand the requirements for inaccessible ones.
+
+======================================================================
+9. EXPLORATION AND MAP VISIBILITY
+======================================================================
+
+The game must distinguish between the actual generated world and what the player knows. The world exists independently of discovery progress.
+
+9.1 Exploration states
+
+Suggested states:
+- Unknown: no information about the location.
+- Detected: the location has been identified.
+- Charted: basic geographical information is available.
+- Explored: the player has personally visited the location.
+- Surveyed: detailed information has been gathered.
+
+These states should apply appropriately to sectors, systems, celestial bodies and points of interest.
+
+9.2 Information visibility
+
+The player should not automatically see all systems in unexplored sectors, all resources in an undiscovered system, all anomalies in a system, hidden faction installations or secret locations.
+
+Information becomes available through exploration, scanning, surveys, trading and intelligence gathering.
+
+9.3 ASCII map requirements
+
+The map interface should represent:
+- Current player location.
+- Known star systems.
+- Unknown locations.
+- Faction-controlled territory.
+- Neutral and disputed systems.
+- Resource-rich sectors.
+- Dangerous regions.
+- Discovered anomalies.
+- Available travel destinations.
+- Locked travel destinations.
+
+System-level maps must also communicate orbital order and parent-child relationships as described in Section 4.
+
+======================================================================
+10. GENERATION CONSISTENCY AND WORLD PERSISTENCE
+======================================================================
+
+Procedural generation must create a coherent world rather than unrelated random locations.
+
+10.1 Generation consistency
+
+Generation should respect relationships between:
+- Galaxy dimensions and sector coordinates.
+- Sector classifications and resource profiles.
+- Sector resource profiles and system resources.
+- Stars and planetary configurations.
+- Stellar configuration and orbital parentage.
+- Orbital distance and planetary/environmental characteristics.
+- Planet classifications and environmental conditions.
+- Planet designations and parent-star naming.
+- Moon designations and parent-planet naming.
+- Faction territories and political relationships.
+- Anomalies and their parent systems or bodies.
+- Shift Drive availability and technological progression.
+
+10.2 Generation seed
+
+Every galaxy must have a generation seed. It should allow the original generated galaxy to be reconstructed consistently. The seed and generation version should be retained as part of the galaxy's identifying information.
+
+10.3 Persistence
+
+Once generated, a galaxy must persist. The game must not regenerate an existing galaxy whenever the player enters a sector or system.
+
+Persist:
+- Generated sectors and systems.
+- Star and orbital configurations.
+- Celestial body configurations and formal designations.
+- Resource distribution.
+- Faction ownership and territorial changes.
+- Discovered anomalies.
+- Player exploration progress.
+- Changes caused by player actions.
+- System and sector state changes.
+
+This is important for future faction warfare, mining depletion, settlement development and player-owned territory.
+
+======================================================================
+11. GENERATION PROCESS AND DEPENDENCIES
+======================================================================
+
+The galaxy should be generated hierarchically so higher-level decisions influence lower-level content.
+
+Suggested generation sequence:
+1. Generate galaxy identity, seed, dimensions and topology.
+2. Generate sectors, coordinates, classifications and regional resource profiles.
+3. Establish major faction territories and independent/disputed regions.
+4. Generate star systems within sectors.
+5. Generate stellar configurations and establish each system's orbital framework.
+6. Populate ordered orbits with planets, asteroid belts and other bodies.
+7. Establish moon, ring and other parent-body relationships.
+8. Assign stable formal astronomical designations after orbital ordering is established.
+9. Distribute system resources according to sector, star, orbit and body characteristics.
+10. Generate anomalies and points of interest.
+11. Establish initial exploration visibility.
+12. Initialize the player's starting location and progression restrictions.
+
+Generation dependencies:
+
+- Sector classification depends on galaxy seed and sector position.
+- Sector resources depend on sector classification.
+- Faction territories depend on galaxy topology and faction distribution.
+- System distribution depends on sector characteristics.
+- Star configuration depends on system generation parameters.
+- Orbital layout depends on stellar configuration and system properties.
+- Planet type and conditions depend on star, orbit and system properties.
+- Moon placement and designation depend on the parent planet.
+- System resources depend on sector profile and celestial bodies.
+- Anomalies depend on system properties and anomaly distribution.
+- Exploration state depends on player progress.
+- Travel availability depends on Shift Drive, fuel and destination.
+
+The generator does not need to simulate full astrophysics. It must preserve clear and consistent relationships, orbital ordering, plausible environmental influences and stable designations.
+
+======================================================================
+12. GAMEPLAY REQUIREMENTS AND PLAYER EXPERIENCE
+======================================================================
+
+The procedural galaxy must support this gameplay loop:
+1. The player begins in a starting star system.
+2. The player explores nearby orbital locations and celestial bodies.
+3. The player gathers common resources.
+4. The player discovers local points of interest and anomalies.
+5. The player interacts with factions, stations and trading opportunities.
+6. The player acquires or constructs a Shift Drive.
+7. The player obtains Shift Fuel.
+8. The player travels to another star system.
+9. The player discovers new resources, factions and environments.
+10. The player eventually accesses new sectors and previously inaccessible regions.
+
+12.1 Starting system requirements
+
+The starting system should contain enough accessible content to support early gameplay. It should ideally contain:
+- At least one star.
+- A coherent orbital layout.
+- Several potential celestial bodies or orbital locations.
+- Access to basic resources.
+- At least one resource-gathering opportunity.
+- A possible trading or interaction opportunity.
+- Opportunities for exploration.
+- A plausible path towards Shift Drive acquisition.
+
+The starting location must not require a Shift Drive for meaningful early progress.
+
+12.2 Progression balance
+
+Avoid situations where:
+- The player cannot obtain basic resources required for progression.
+- The starting system has no viable exploration opportunities.
+- Shift Fuel is impossible to obtain before the player can travel.
+- Rare resources are distributed so poorly that progression becomes blocked.
+- Factions prevent access to all viable progression paths.
+
+Multiple viable routes towards acquiring a Shift Drive should be supported.
+
+======================================================================
+13. FUNCTIONAL REQUIREMENTS
+======================================================================
+
+VS-003-001: Generate a galaxy using a configurable sector grid. [Critical]
+VS-003-002: Support a 5 x 5 galaxy as the initial target. [Critical]
+VS-003-003: Represent the galaxy using ASCII characters. [Critical]
+VS-003-004: Generate individual sectors with their own system grids. [Critical]
+VS-003-005: Generate unique sector classifications. [High]
+VS-003-006: Assign sector-specific resource profiles. [Critical]
+VS-003-007: Generate individual star systems. [Critical]
+VS-003-008: Support multiple star configurations. [High]
+VS-003-009: Generate planets and other celestial bodies. [Critical]
+VS-003-010: Generate asteroid belts and resource deposits. [High]
+VS-003-011: Generate and assign faction ownership. [Critical]
+VS-003-012: Support contested, neutral and unclaimed systems. [High]
+VS-003-013: Generate anomalies and points of interest. [High]
+VS-003-014: Support anomaly discovery and exploration states. [High]
+VS-003-015: Distribute resources across galaxy, sector and system levels. [Critical]
+VS-003-016: Require Shift Drive technology for inter-system travel. [Critical]
+VS-003-017: Require Shift Fuel for Shift Drive operation. [Critical]
+VS-003-018: Support purchasing, harvesting and crafting Shift Fuel. [High]
+VS-003-019: Support unexplored and undiscovered map locations. [High]
+VS-003-020: Persist generated galaxy information. [Critical]
+VS-003-021: Support reproducible galaxy generation using a seed. [High]
+VS-003-022: Support future faction territorial changes. [Medium]
+VS-003-023: Support configurable galaxy and sector dimensions. [High]
+VS-003-024: Generate explicit orbital relationships for system bodies. [Critical]
+VS-003-025: Provide ordered orbital bands/positions and allow empty orbit bands. [Critical]
+VS-003-026: Support single-star and multiple-star orbital arrangements. [High]
+VS-003-027: Associate each planet with its parent star or stellar group. [Critical]
+VS-003-028: Associate each moon with its parent planet. [High]
+VS-003-029: Make system maps communicate orbital order and parentage in ASCII or structured text. [Critical]
+VS-003-030: Generate stable planet and moon designations using a consistent naming convention. [Critical]
+VS-003-031: Assign formal planet designations only after orbital ordering is established. [High]
+VS-003-032: Use orbital position and parent-star properties to influence planetary characteristics. [High]
+VS-003-033: Persist orbital structures and formal designations across visits. [Critical]
+
+======================================================================
+14. ACCEPTANCE CRITERIA
+======================================================================
+
+A galaxy generation feature is functionally complete when:
+[ ] A new galaxy can be generated.
+[ ] The galaxy can be generated as a 5 x 5 sector grid.
+[ ] The galaxy is displayed using ASCII characters.
+[ ] Every sector has a unique identity and coordinate.
+[ ] Every sector contains its own smaller star-system grid.
+[ ] Star systems are distributed according to sector characteristics.
+[ ] Sectors have classifications and resource profiles.
+[ ] Star systems contain generated stars and celestial bodies.
+[ ] Every generated system has an explicit orbital structure.
+[ ] Planets are assigned to a specific star or stellar group.
+[ ] Planets occupy ordered orbital positions or bands.
+[ ] The system representation makes orbital order understandable.
+[ ] Multiple-star systems identify the correct orbital parent for each planet.
+[ ] Moons are associated with parent planets.
+[ ] Planetary formal designations follow a consistent parent-star naming convention.
+[ ] Moon designations follow a consistent parent-planet convention.
+[ ] Planet designations remain stable after generation and on revisiting.
+[ ] Planetary characteristics are influenced by star and orbital conditions.
+[ ] Planets support different environmental classifications.
+[ ] Asteroid belts can contain harvestable resources and have an orbital location.
+[ ] Systems have faction ownership or an appropriate alternative ownership state.
+[ ] Anomalies can be generated within suitable star systems.
+[ ] Basic resources are available throughout the galaxy.
+[ ] Specialised resources are distributed according to sector and system characteristics.
+[ ] The player can explore their starting system without a Shift Drive.
+[ ] The player cannot travel between star systems without a Shift Drive.
+[ ] Shift travel consumes Shift Fuel.
+[ ] Shift Fuel has purchasing, harvesting and crafting acquisition paths.
+[ ] The galaxy differentiates unknown, discovered and explored locations.
+[ ] The generated galaxy remains consistent when revisiting locations.
+[ ] The generation seed can reproduce the original galaxy configuration.
+[ ] The starting system provides viable early-game progression opportunities.
+
+======================================================================
+15. SCOPE BOUNDARIES AND FUTURE FEATURES
+======================================================================
+
+The following are separate future features. VS-003 should provide the world structures and data necessary to support them without requiring a redesign of the galaxy hierarchy.
+
+Suggested future tasks:
+- VS-004: Detailed faction diplomacy.
+- VS-005: Faction warfare and territory expansion.
+- VS-006: Trading and galactic economy.
+- VS-007: Ship construction and upgrades.
+- VS-008: Planetary landing and surface exploration.
+- VS-009: Mining and resource extraction mechanics.
+- VS-010: Crafting and manufacturing.
+- VS-011: Missions and procedural quest generation.
+- VS-012: Detailed combat encounters.
+- VS-013: Colonisation and player-owned settlements.
+- VS-014: Advanced scanning and exploration equipment.
+
+These are suggested task identifiers for planning, not existing project tasks.
+
+Full astrophysical simulation, detailed orbital mechanics and real-time gravitational calculations are not required by VS-003 unless separately specified. The requirement is coherent, ordered, persistent orbital structure that is clear to the player.
+
+======================================================================
+16. RECOMMENDED DELIVERY PHASES
+======================================================================
+
+Phase 1: Galaxy grid and sector generation. [Critical]
+Phase 2: Sector properties and system grids. [Critical]
+Phase 3: Star system, stellar configuration and orbital framework generation. [Critical]
+Phase 4: Planets, moons, asteroid belts and naming conventions. [Critical]
+Phase 5: Resource distribution. [Critical]
+Phase 6: Faction distribution and ownership. [High]
+Phase 7: Anomalies and points of interest. [High]
+Phase 8: Shift Drive and Shift Fuel travel requirements. [Critical]
+Phase 9: Exploration visibility and map discovery. [High]
+Phase 10: Persistence and generation consistency. [Critical]
+Phase 11: Balancing, validation and generation testing. [High]
+
+======================================================================
+17. FINAL FEATURE DEFINITION
+======================================================================
+
+VS-003 establishes the procedural universe upon which the rest of the game will operate.
+
+The galaxy must be a persistent, interconnected world with meaningful geographical, political, economic and exploration characteristics.
+
+The generation hierarchy is:
+- Galaxy: overall geography and regional distribution.
+- Sector: regional identity, specialised resources and faction territories.
+- Star System: stars, explicit orbital architecture, planets, asteroid belts, factions and anomalies.
+- Celestial Body: individual environments, resources and exploration opportunities.
+- Travel: progression through Shift Drive technology and Shift Fuel.
+
+A key non-negotiable requirement is that star systems are not random collections of spatially scattered stars and planets. Each system must have an explicit orbital hierarchy. Planets must orbit an identified star or stellar group, moons must belong to planets, and orbital positions must be ordered and reflected in the system's ASCII or textual representation. Planet names/designations must follow a consistent naming convention derived from their parent star, with moon designations derived from their parent planet.
+
+The system should be designed to accommodate future gameplay features without fundamentally changing the galaxy generation structure.
+
+DEFINITION OF DONE:
+A player can start in a procedurally generated galaxy, explore a coherently structured starting star system, discover resources and anomalies, acquire a Shift Drive, obtain fuel and progressively explore other star systems and sectors. When viewing a star system, the player can understand which star each planet orbits, the order of the orbits, which planets have moons, and how those bodies are named in relation to their parent star or planet.

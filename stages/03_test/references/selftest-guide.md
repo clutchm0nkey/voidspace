@@ -2,7 +2,7 @@
 
 ## What it does today
 
-`node game/starship.js --selftest` runs `game/test/selftest.js` without a terminal, in two parts. The test file `require`s the modules in `game/src/` directly, so it can reach anything a module exports:
+`node game/starship.js --selftest` runs `game/test/selftest.js` without a terminal, in three parts. The test file `require`s the modules in `game/src/` directly, so it can reach anything a module exports:
 
 **`selftestNavigation`** (seed 12345)
 1. Basic nav refuses an over-long leg; refit to a Tactical Navigator moves the old one to cargo.
@@ -17,6 +17,12 @@
 - Continue, Load Universe, unreadable saves, delete, a 30-universe scrolling list.
 - Every key the game reacts to is in `CONTROLS`; all screens render at 80x24; help lines fit.
 - The real `~/.voidspace` folder is snapshotted before and compared after.
+
+**`selftestSystems`** (`game/test/systemstest.js`, VS-003 Part 1)
+- 300 start systems and 300 free systems: star data, ordered bands, parentage, numerals, zone rules, one object per cell, planets on their tracks, belt gaps passable (and sealed when filled), start guarantees, determinism.
+- World hierarchy and save format v2; designations stable through knowledge changes and save/load; per-captain surveys.
+- System listing: uncharted bodies hide their names, surveyed bodies show details and deposits, Enter jumps to the map, fits 80x24 and scrolls.
+- Version-1 universes removed at start-up, unreadable ones kept.
 
 Any failed `assert` throws; the temp folder is removed, `FAIL: ...` is printed and the exit code is 1. Success ends with `SELFTEST OK`.
 
