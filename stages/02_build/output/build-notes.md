@@ -51,12 +51,18 @@ Brief: `stages/01_design/output/brief.md` (approved 2026-12-07 with Harvey's fou
 - **The `+` mark** on the Sector map means drive, range and fuel allow the jump. Being docked or flying a course does not hide it.
 - **Station services live in the market list** (key S) instead of new keys, because the docked help line was already full.
 
+## Fixes after Harvey's play-test (2026-12-07)
+
+- **Help line drawn over the log.** Every frame wrote the bottom-right cell of the screen. Some Windows consoles scroll the whole screen up one row when that cell is written, which put the help line on top of the newest log line (for example "Arrived at ..."). `Screen.toAnsi` no longer writes that cell, and the game turns terminal auto-wrap off while it runs (`ESC[?7l`, restored on exit).
+- **Log 5 lines taller.** The log shows 9 lines when the terminal has 29 rows or more (the launcher opens 100 x 32), and shrinks back to 4 lines at the 80 x 24 minimum so the maps still fit (`logRows` in `ui.js`).
+- **Sector density.** Every sector fills 50-70% of its 25 system positions (13-17 systems). Danger lowers the fill: about 17 at danger 0 down to 13 at danger 5, so dangerous space has bigger gaps and costs more Shift Fuel to cross. The per-class `systems` ranges are gone. `GALAXY_GEN_VERSION` is now 2; existing universes keep their stored galaxy.
+
 ## Checks run in this stage
 
 - No `require` points down the module order: util, screen, catalog, resources, galaxy, systemgen, galaxygen, world, pathing, sim, stations, travel, saves, controls, systemview, starmaps, ui, menus, render, input.
 - Every export is used by another module or a test.
 - Largest files: `test/selftest.js` 392, `src/sim.js` 359. All under ~400.
-- `node game/starship.js --selftest`: 146 checks, `SELFTEST OK`.
+- `node game/starship.js --selftest`: 150 checks, `SELFTEST OK`.
 
 ## Docs updated
 

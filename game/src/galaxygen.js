@@ -6,8 +6,11 @@
 const { mulberry32 } = require('./util');
 const { randomName } = require('./galaxy');
 
-const GALAXY_GEN_VERSION = 1;
+const GALAXY_GEN_VERSION = 2;
 const SECTOR_GRID = { w: 5, h: 5 }; // system positions per sector
+// Every sector fills 50-70% of its positions with systems; the more dangerous, the emptier,
+// so crossing dangerous space takes longer jumps and more Shift Fuel.
+const FILL_MIN = 0.5, FILL_MAX = 0.7, FILL_PER_DANGER = 0.04;
 const GALAXY_SIZES = [
   { label: 'Small 5 x 5', w: 5, h: 5 },
   { label: 'Medium 10 x 10', w: 10, h: 10 },
@@ -26,18 +29,18 @@ const systemSeed = (seed, id, attempt) => (Math.imul(seed ^ hashStr(id), 2654435
 // weight = chance to be picked for an ordinary sector (0 = only assigned by a rule).
 // profile = deposit multipliers; belt / nebula / odd / maxStations shape its systems.
 const SECTOR_CLASSES = {
-  Standard: { weight: 4, profile: {}, systems: [4, 7], danger: 1 },
-  Industrial: { weight: 2, profile: { common_metals: 1.4, rare_metals: 1.5, radioactives: 1.3 }, systems: [4, 7], danger: 1, refinery: 0.6 },
-  Mining: { weight: 2, profile: { common_metals: 1.3, basic_minerals: 1.3, rare_metals: 1.6, exotic_minerals: 1.6 }, belt: 0.3, systems: [3, 6], danger: 1, refinery: 0.6 },
-  Agricultural: { weight: 1.5, profile: { organics: 1.6, bio_compounds: 1.8, water_ice: 1.3 }, systems: [4, 6], danger: 0 },
-  Nebula: { weight: 1.2, profile: { exotic_gases: 1.8, common_gases: 1.3, shift_gas: 1.5 }, nebula: 0.8, systems: [3, 6], danger: 2 },
-  'Resource-Rich': { weight: 1, profile: { rare_metals: 1.6, exotic_minerals: 1.6, crystals: 1.6, exotic_gases: 1.6, rare_fuel: 2, shift_gas: 1.5 }, systems: [4, 7], danger: 2 },
-  'Ancient Ruins': { weight: 0.5, profile: { ancient_tech: 2.5, crystals: 1.5 }, odd: 0.12, systems: [3, 6], danger: 3 },
-  Frontier: { weight: 0, profile: {}, maxStations: 1, systems: [2, 4], danger: 2 },
-  Uncharted: { weight: 0, profile: { exotic_minerals: 1.3 }, maxStations: 1, systems: [2, 5], danger: 3 },
-  'Dead Zone': { weight: 0, profile: { common_metals: 0.6, basic_minerals: 0.6, organics: 0.4 }, maxStations: 0, systems: [1, 2], danger: 3 },
-  Military: { weight: 0, profile: { radioactives: 1.5, rare_metals: 1.2 }, systems: [4, 6], danger: 1, refinery: 0.6 },
-  'Pirate Territory': { weight: 0, profile: {}, systems: [3, 5], danger: 4 },
+  Standard: { weight: 4, profile: {}, danger: 1 },
+  Industrial: { weight: 2, profile: { common_metals: 1.4, rare_metals: 1.5, radioactives: 1.3 }, danger: 1, refinery: 0.6 },
+  Mining: { weight: 2, profile: { common_metals: 1.3, basic_minerals: 1.3, rare_metals: 1.6, exotic_minerals: 1.6 }, belt: 0.3, danger: 1, refinery: 0.6 },
+  Agricultural: { weight: 1.5, profile: { organics: 1.6, bio_compounds: 1.8, water_ice: 1.3 }, danger: 0 },
+  Nebula: { weight: 1.2, profile: { exotic_gases: 1.8, common_gases: 1.3, shift_gas: 1.5 }, nebula: 0.8, danger: 2 },
+  'Resource-Rich': { weight: 1, profile: { rare_metals: 1.6, exotic_minerals: 1.6, crystals: 1.6, exotic_gases: 1.6, rare_fuel: 2, shift_gas: 1.5 }, danger: 2 },
+  'Ancient Ruins': { weight: 0.5, profile: { ancient_tech: 2.5, crystals: 1.5 }, odd: 0.12, danger: 3 },
+  Frontier: { weight: 0, profile: {}, maxStations: 1, danger: 2 },
+  Uncharted: { weight: 0, profile: { exotic_minerals: 1.3 }, maxStations: 1, danger: 3 },
+  'Dead Zone': { weight: 0, profile: { common_metals: 0.6, basic_minerals: 0.6, organics: 0.4 }, maxStations: 0, danger: 3 },
+  Military: { weight: 0, profile: { radioactives: 1.5, rare_metals: 1.2 }, danger: 1, refinery: 0.6 },
+  'Pirate Territory': { weight: 0, profile: {}, danger: 4 },
 };
 const SECONDARY = ['Frontier', 'Nebula', 'Ancient Ruins', 'Resource-Rich', 'Mining'];
 
@@ -193,13 +196,13 @@ function genGalaxy(seed, size = GALAXY_SIZES[0]) {
     s.danger = Math.max(0, Math.min(5, SECTOR_CLASSES[s.classification].danger + (s.state === 'contested' ? 1 : 0) + (f && !f.lawful ? 1 : 0)));
     if (s === start) s.danger = Math.min(s.danger, 1);
     s.profile = sectorProfile(s);
-    const [lo, hi] = SECTOR_CLASSES[s.classification].systems;
-    const want = Math.max(1, Math.min(SECTOR_GRID.w * SECTOR_GRID.h, Math.round(lo + (hi - lo) * s.density) + ri(-1, 1)));
+    const cells = SECTOR_GRID.w * SECTOR_GRID.h;
+    const want = Math.max(Math.ceil(cells * FILL_MIN), Math.min(Math.floor(cells * FILL_MAX), Math.round(cells * (FILL_MAX - FILL_PER_DANGER * s.danger)) + ri(-1, 1)));
     const free = [];
     for (let gy = 0; gy < SECTOR_GRID.h; gy++) for (let gx = 0; gx < SECTOR_GRID.w; gx++) free.push([gx, gy]);
     if (s === start) free.splice(free.findIndex(([gx, gy]) => gx === 2 && gy === 2), 1); // C3 is kept for the start system
     const spots = s === start ? [[2, 2]] : [];
-    while (spots.length < Math.max(want, s === start ? 3 : 0) && free.length) spots.push(free.splice(ri(0, free.length - 1), 1)[0]);
+    while (spots.length < want && free.length) spots.push(free.splice(ri(0, free.length - 1), 1)[0]);
     for (const [gx, gy] of spots) {
       const id = `${s.id}.${posId(gx, gy)}`;
       const sys = { id, gx, gy, name: randomName(rnd), seed: systemSeed(seed, id, 0), owner: s.owner, state: 'controlled', contestedBy: null, generated: false };

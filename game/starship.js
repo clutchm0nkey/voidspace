@@ -34,9 +34,9 @@ function main() {
     rnd: mulberry32(Math.floor(Math.random() * 4294967296)) });
   const out = process.stdout;
 
-  const cleanup = () => { out.write(E + '0m' + E + '?25h' + E + '?1049l'); try { process.stdin.setRawMode(false); } catch (_) {} };
+  const cleanup = () => { out.write(E + '0m' + E + '?25h' + E + '?7h' + E + '?1049l'); try { process.stdin.setRawMode(false); } catch (_) {} };
   process.on('exit', cleanup);
-  out.write(E + '?1049h' + E + '?25l' + E + '2J');
+  out.write(E + '?1049h' + E + '?25l' + E + '?7l' + E + '2J'); // ?7l: no auto-wrap at the right edge
   readline.emitKeypressEvents(process.stdin);
   process.stdin.setRawMode(true);
   process.stdin.resume();

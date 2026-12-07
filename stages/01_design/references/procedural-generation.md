@@ -19,7 +19,7 @@
 5. **Per sector:**
    - danger;
    - resource profile (primary multipliers times secondary);
-   - system skeletons, as many as class range and density give, at random free positions;
+   - system skeletons at random free positions: every sector fills 50-70% of its 25 positions (13-17 systems), the more dangerous the fewer (70% minus 4 points per danger level, plus or minus 1), so dangerous space needs longer jumps and more Shift Fuel;
    - an ownership state for each system (controlled, contested, neutral, unclaimed, abandoned, hostile).
 
 The sector's class shapes its systems through `systemOptions`: deposit profile, belt, nebula and odd-world chances, and maximum stations. These only move thresholds and never add random draws.

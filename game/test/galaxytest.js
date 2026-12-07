@@ -18,6 +18,7 @@ const { render } = require('../src/render');
 const { handleKey } = require('../src/input');
 
 const SEEDS = 100;
+const NL = String.fromCharCode(10), ESC = String.fromCharCode(27);
 const STATES = ['controlled', 'contested', 'neutral', 'unclaimed', 'abandoned', 'hostile'];
 
 function assert(c, m) { if (!c) throw new Error(m); console.log('ok   ' + m); }
@@ -57,16 +58,23 @@ function galaxyProblem(gal) {
 
 function selftestGalaxy(tmp) {
   // --- generation over 100 seeds
-  let problem = null, flat = 0, fewFactions = 0;
+  let problem = null, flat = 0, fewFactions = 0, badFill = 0, denseDanger = 0;
   for (let seed = 1; seed <= SEEDS; seed++) {
     const gal = genWorld(seed * 31 + 5);
     problem = problem || (galaxyProblem(gal) && `seed ${seed}: ${galaxyProblem(gal)}`);
     const counts = gal.sectors.map((s) => s.systems.length);
     if (new Set(gal.sectors.map((s) => s.classification)).size < 3 || Math.max(...counts) - Math.min(...counts) < 3) flat++;
     if (gal.factions.length < 4) fewFactions++;
+    const cells = gal.sectorGrid.w * gal.sectorGrid.h;
+    badFill += gal.sectors.filter((s) => s.systems.length < cells * 0.5 || s.systems.length > cells * 0.7).length;
+    const avg = (ss) => ss.reduce((a, s) => a + s.systems.length, 0) / (ss.length || 1);
+    const safe = gal.sectors.filter((s) => s.danger <= 1), risky = gal.sectors.filter((s) => s.danger >= 3);
+    if (safe.length && risky.length && avg(risky) >= avg(safe)) denseDanger++;
   }
   assert(!problem, `${SEEDS} galaxies: unique sectors with all properties, valid ownership, connected faction territory, contested only on borders` + (problem ? `: ${problem}` : ''));
   assert(!fewFactions, 'every 5 x 5 galaxy has at least 4 factions with name, classification, government, strength, interests, attitude and relations');
+  assert(!badFill, 'every sector fills 50-70% of its system positions');
+  assert(!denseDanger, 'dangerous sectors hold fewer systems than safe ones, on average in every galaxy');
   assert(!flat, 'no galaxy is uniform: several classifications and dense and sparse sectors in every one');
   for (const size of [...GALAXY_SIZES, { w: 3, h: 7 }]) {
     const gal = genWorld(77, size);
@@ -108,6 +116,14 @@ function selftestGalaxy(tmp) {
   const other = home.systems.find((s) => s.id !== game.systemId);
   st.ui.secCur = { x: other.gx, y: other.gy };
   assert(render(st, 80, 24).toPlain().includes('No Shift Drive installed'), 'without a Shift Drive the Sector map says why a system cannot be reached');
+  handleKey(st, '1', { name: '1' });
+  for (let i = 0; i < 12; i++) game.log.push({ msg: i < 11 ? `filler ${i}` : 'Arrived at the test marker.', style: '' });
+  const rows = (w, h) => render(st, w, h).toPlain().split(NL), tall = rows(100, 32), short = rows(80, 24);
+  assert(tall[21].includes('LOG') && tall[22].includes('filler 3') && tall[30].includes('test marker') && /Q:menu/.test(tall[31]) &&
+    short[18].includes('LOG') && short[19].includes('filler 8') && short[22].includes('test marker') && /Q:menu/.test(short[23]),
+    'the log shows 9 lines on a 32-row terminal (4 at 24 rows), and the help line keeps its own row');
+  const ansi = render(st, 80, 24).toAnsi(), lastRow = ansi.slice(ansi.lastIndexOf(ESC + '[24;1H') + 7).split(ESC).map((p, i) => (i ? p.replace(/^\[[0-9;]*m/, '') : p)).join('');
+  assert(lastRow.length === 79, 'the bottom-right cell is never written, so consoles do not scroll the screen');
   const big = mkState(tmp, 'big');
   enterGame(big, newGame(5, 'Big', 'Bea', GALAXY_SIZES[2]));
   handleKey(big, '5', { name: '5' });

@@ -24,7 +24,8 @@ class Screen {
     for (let y = 0; y < this.h; y++) {
       out += `${E}${y + 1};1H`;
       let cur = null;
-      for (let x = 0; x < this.w; x++) {
+      // The bottom-right cell is never written: some consoles scroll the screen up when it is.
+      for (let x = 0; x < (y === this.h - 1 ? this.w - 1 : this.w); x++) {
         const i = y * this.w + x;
         if (this.st[i] !== cur) { cur = this.st[i]; out += E + '0m' + cur; }
         out += this.ch[i];

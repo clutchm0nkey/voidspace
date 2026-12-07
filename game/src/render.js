@@ -3,7 +3,7 @@
 const { clamp, S, fit } = require('./util');
 const { Screen } = require('./screen');
 const { helpLine, controlsLines } = require('./controls');
-const { drawHud, drawBridge, drawMap, drawLogAndHelp, drawGameOver } = require('./ui');
+const { logRows, drawHud, drawBridge, drawMap, drawLogAndHelp, drawGameOver } = require('./ui');
 const { drawSystem } = require('./systemview');
 const { drawSector, drawGalaxy } = require('./starmaps');
 const { MAIN_ITEMS, OPTIONS, continueTarget, mainItemEnabled } = require('./menus');
@@ -120,7 +120,7 @@ function drawGame(scr, state) {
   const { game, ui } = state;
   if (!ui.cursor) ui.cursor = { x: game.ship.x, y: game.ship.y };
   drawHud(scr, game, ui);
-  const top = 2, bottom = scr.h - 7;
+  const top = 2, bottom = scr.h - 3 - logRows(scr.h);
   if (ui.view === 'map') drawMap(scr, game, ui, top, bottom);
   else if (ui.view === 'system') drawSystem(scr, game, ui, top, bottom);
   else if (ui.view === 'sector') drawSector(scr, game, ui, top, bottom);

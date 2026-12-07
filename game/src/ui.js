@@ -257,11 +257,14 @@ function drawGameOver(scr, state) {
   line(5, helpLine('over'), S.inv + S.bold + S.red);
 }
 
+// The log shows 9 lines when the terminal has room (29+ rows), down to 4 at 24 rows.
+const logRows = (h) => Math.max(4, Math.min(9, h - 20));
+
 function drawLogAndHelp(scr, state) {
-  const { game } = state, ly = scr.h - 6;
+  const { game } = state, n = logRows(scr.h), ly = scr.h - 2 - n;
   scr.hline(0, ly, scr.w, '-', S.gray);
   scr.put(2, ly, ' LOG ', S.gray);
-  game.log.slice(-4).forEach((l, i) => scr.put(1, ly + 1 + i, fit(l.msg, scr.w - 2), l.style));
+  game.log.slice(-n).forEach((l, i) => scr.put(1, ly + 1 + i, fit(l.msg, scr.w - 2), l.style));
   scr.put(1, scr.h - 1, fit(helpLine(helpContext(state)), scr.w - 2), S.bcyan);
 }
 
@@ -277,4 +280,4 @@ function helpContext(state) {
   return game.ship.docked ? 'docked' : 'bridge';
 }
 
-module.exports = { newUI, drawHud, drawBridge, swapOptions, drawMap, drawLogAndHelp, drawGameOver };
+module.exports = { logRows, newUI, drawHud, drawBridge, swapOptions, drawMap, drawLogAndHelp, drawGameOver };

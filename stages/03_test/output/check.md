@@ -20,9 +20,10 @@ VS-003 Part 2 test run 2026-12-07
 | Same seed reproduces the galaxy | pass |
 | New captain inherits the world, not the knowledge | pass |
 | Version-2 universes removed at start-up | pass |
+| Play-test fixes (Harvey, 2026-12-07): sectors 50-70% full, fewer systems when dangerous; log 9 lines; help line no longer overwritten | pass: 4 new checks |
 | All existing checks still pass | pass: 104 earlier checks (6 adapted for the new flow and format; see build notes) |
 
-Totals: 146 checks, exit 0, `SELFTEST OK`, also via `Play VoidSpace.cmd --selftest` from C:\.
+Totals: 150 checks, exit 0, `SELFTEST OK`, also via `Play VoidSpace.cmd --selftest` from C:\.
 
 Not yet done: hands-on play by Harvey.
 
