@@ -7,7 +7,8 @@ const { mulberry32, clamp, S } = require('../src/util');
 const { mod, shipStats } = require('../src/catalog');
 const { MW, MH, T, idx } = require('../src/galaxy');
 const { astar } = require('../src/pathing');
-const { newGame, captainOf, captainLost, log, addWaypoint, engage, enterCell, update, buy, install } = require('../src/sim');
+const { newGame, captainOf, captainLost, log, addWaypoint, engage, enterCell, update, install } = require('../src/sim');
+const { buy } = require('../src/stations');
 const { defaultDataDir, loadSettings, serializeUniverse, saveUniverse, readSave, gameFromSave, loadUniverse } = require('../src/saves');
 const { CONTROLS, helpLine, controlsLines } = require('../src/controls');
 const { newUI } = require('../src/ui');
@@ -16,6 +17,7 @@ const { OPTIONS, NAME_MAX, newState, continueTarget, mainItemEnabled, enterGame,
 const { render } = require('../src/render');
 const { handleKey } = require('../src/input');
 const { selftestSystems } = require('./systemstest');
+const { selftestGalaxy } = require('./galaxytest');
 
 // Headless check. Everything that touches disk uses a temp folder.
 function selftest() {
@@ -36,10 +38,12 @@ function selftest() {
     selftestNavigation();
     selftestShell(tmp);
     selftestSystems(tmp);
+    selftestGalaxy(tmp);
     assert(snapshot(defaultDataDir()) === realBefore, 'self-test did not touch the real save folder');
     ok = true;
   } catch (e) {
     console.error('FAIL: ' + e.message);
+    if (process.env.VS_TRACE) console.error(e.stack);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -139,7 +143,7 @@ function selftestShell(tmp) {
   assert(!mainItemEnabled(s, 0) && s.menu.sel === 1, 'Continue is disabled when there are no saves');
   screens.push(['main menu', plain(s), 'Load Universe']);
   press(s, 'return');
-  assert(s.entry && s.entry.steps.length === 2, 'New Universe asks for a universe and a captain name');
+  assert(s.entry && s.entry.steps.length === 3 && s.entry.steps[2].choices, 'New Universe asks for a universe name, a captain name and a galaxy size');
   clear(s); press(s, 'return');
   assert(s.entry && s.entry.step === 0 && s.entry.msg, 'an empty name cannot be accepted');
   type(s, 'X'.repeat(25));
@@ -149,6 +153,12 @@ function selftestShell(tmp) {
   press(s, 'return'); clear(s); type(s, 'Kazetor Sector'); press(s, 'return');
   screens.push(['name entry', plain(s), 'Captain name']);
   clear(s); type(s, 'Mara Voss'); press(s, 'return');
+  assert(plain(s).includes('< Small 5 x 5 >'), 'the galaxy size step starts on Small');
+  press(s, 'right');
+  assert(plain(s).includes('< Medium 10 x 10 >'), 'Right chooses a bigger galaxy');
+  screens.push(['galaxy size', plain(s), 'Galaxy size']);
+  press(s, 'left'); press(s, 'return');
+  assert(s.screen === 'game' && s.game.universe.world.galaxy.size.w === 5, 'the chosen galaxy size is used');
   assert(s.screen === 'game' && fs.existsSync(saveFile(d1, 'kazetor-sector')), 'New Universe saves to saves/kazetor-sector/ immediately');
   assert(s.game.universe.name === 'Kazetor Sector' && captainOf(s.game).name === 'Mara Voss' && s.game.seed === 12345, 'typed names and --seed are used');
   const dup = newGame(5, 'Kazetor Sector', 'Ike Nor');
@@ -351,6 +361,8 @@ function selftestShell(tmp) {
     docked: [['Bridge', 'Docked', 'Any game view'], () => {}],
     map: [['System map', 'Any game view'], (k) => { k.ui.view = 'map'; k.ui.cursor = { x: k.game.ship.x + 2, y: k.game.ship.y }; }],
     system: [['System listing', 'Any game view'], (k) => { k.ui.view = 'system'; }],
+    sector: [['Sector map', 'Any game view'], (k) => { k.ui.view = 'sector'; k.ui.mapSector = k.game.systemId.split('.')[0]; }],
+    galaxy: [['Galaxy map', 'Any game view'], (k) => { k.ui.view = 'galaxy'; }],
     list: [['Market and refit lists', 'Any game view'], (k) => { k.ui.mode = 'shop'; }],
   };
   const undocumented = [];
@@ -373,7 +385,7 @@ function selftestShell(tmp) {
   for (const [label, text, must] of screens) {
     assert(text.includes(must) && text.split('\n').length === 24 && text.split('\n').every((l) => l.length <= 80), `${label} renders at 80x24`);
   }
-  const long = ['bridge', 'docked', 'map', 'system', 'list', 'options', 'over', 'menu', 'universes', 'entry', 'controls'].filter((cx) => helpLine(cx).length > 78);
+  const long = ['bridge', 'docked', 'map', 'system', 'sector', 'galaxy', 'list', 'options', 'over', 'menu', 'universes', 'entry', 'controls'].filter((cx) => helpLine(cx).length > 78);
   assert(!long.length, 'every help line fits in 80 columns' + (long.length ? ': ' + long.join(' ') : ''));
 }
 

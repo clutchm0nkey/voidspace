@@ -22,7 +22,15 @@ You plot waypoints and the ship flies itself. Module quality decides how well. N
 | Utility | `fuel_scoop` vs `aux_tank` | Fuel from stars vs capacity |
 | Economy | `price`, `upgradeCost`, `buyPrice`, survey pay by body (`CLASS_INFO.survey` in `systemgen.js`: barren 40, ice 50, belt 50, most rocky worlds 60–70, gas giant and oceanic 90, habitable 120, artificial and exotic 150, moons 40; first survey in the universe only), fuel 2cr, hull 3cr | Credits pacing |
 
-Failure states: hull 0 (game over), fuel 0 (adrift, emergency tow 150cr), power deficit (engines stall).
+Shift travel (VS-003 Part 2):
+- **Shift Drive:** 1200cr; range 4 / 7 / 11; fuel use x1.0 / x0.8 / x0.6 per unit of distance.
+- **Shift Fuel:** 30cr a unit; tank 8.
+- **Harvesting:** raw shift gas at 0.1 x scoop level a second; refining costs 5cr a unit; synthesising takes 3 exotic gas + 25cr for 1 shift gas.
+- **Other station prices:** sector charts 100cr; drive repair 100cr.
+- **Price multipliers:** +5% per danger level, x1.5 at hostile stations, x2 for fuel and repairs at abandoned ones.
+- **Start income:** the start system always holds at least 800cr of first surveys. With 400cr starting money and about 320cr from selling the spare modules, the drive is always reachable without leaving.
+
+Failure states: hull 0 (game over), fuel 0 (adrift, emergency tow 150cr; in a system with no station the beacon brings a long-range tug to the nearest system with one, 300cr), power deficit (engines stall).
 
 ## Balance questions for every brief
 

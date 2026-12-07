@@ -1,13 +1,17 @@
 'use strict';
 // Ship modules: slots, the CATALOG of equipment, prices and derived ship stats.
 
-const SLOTS = ['engine', 'reactor', 'nav', 'sensors', 'shield', 'utility'];
+const SLOTS = ['engine', 'reactor', 'nav', 'sensors', 'shield', 'utility', 'shift'];
 
-const SLOT_LABEL = { engine: 'ENGINE', reactor: 'REACTOR', nav: 'NAV', sensors: 'SENSORS', shield: 'SHIELD', utility: 'UTILITY' };
+const SLOT_LABEL = { engine: 'ENGINE', reactor: 'REACTOR', nav: 'NAV', sensors: 'SENSORS', shield: 'SHIELD', utility: 'UTILITY', shift: 'SHIFT' };
 
-const SLOT_CODE = { engine: 'EN', reactor: 'RX', nav: 'NV', sensors: 'SN', shield: 'SH', utility: 'UT' };
+const SLOT_CODE = { engine: 'EN', reactor: 'RX', nav: 'NV', sensors: 'SN', shield: 'SH', utility: 'UT', shift: 'SD' };
 
 const MAX_LEVEL = 3;
+
+const SHIFT_TANK = 8; // Shift Fuel capacity (VS-003 Part 2)
+
+const MATERIALS_HOLD = 20; // units of raw materials (shift gas, exotic gas)
 
 // stats(level) returns the numbers the module contributes; describe() turns them into text.
 const CATALOG = {
@@ -66,6 +70,13 @@ const CATALOG = {
     stats: (l) => ({ fuelCapBonus: 40 * l }),
     describe: (s) => `+${s.fuelCapBonus} fuel capacity`,
   },
+  // Jumps between star systems. Range is in galaxy grid units; Shift Fuel per jump =
+  // ceil(distance x fuel use). A damaged drive (m.damaged) cannot jump until repaired.
+  shift_drive: {
+    name: 'Shift Drive', slot: 'shift', power: 2, price: 1200, desc: 'Jumps between star systems.',
+    stats: (l) => ({ shiftRange: [4, 7, 11][l - 1], shiftUse: [1, 0.8, 0.6][l - 1] }),
+    describe: (s) => `Jump range ${s.shiftRange}, ${s.shiftUse} Shift Fuel per unit of distance`,
+  },
 };
 
 const mod = (id, level = 1) => ({ id, level, on: true });
@@ -77,7 +88,7 @@ const buyPrice = (item) => Math.round(CATALOG[item.id].price * (1 + 0.8 * (item.
 function shipStats(ship) {
   // Defaults = what you get with an empty or unpowered slot.
   const s = { speed: 0, fuelPerCell: 1, powerOut: 0, powerUse: 0, waypoints: 1, range: 8, smart: false,
-    radius: 1, nebulaSight: false, absorb: 0, scoop: 0, fuelCapBonus: 0 };
+    radius: 1, nebulaSight: false, absorb: 0, scoop: 0, fuelCapBonus: 0, shiftRange: 0, shiftUse: 1 };
   for (const slot of SLOTS) {
     const m = ship.slots[slot];
     if (!m) continue;
@@ -88,8 +99,9 @@ function shipStats(ship) {
     Object.assign(s, def.stats(m.level));
   }
   s.fuelCap = 100 + s.fuelCapBonus;
+  s.shiftCap = SHIFT_TANK;
   s.powerOk = s.powerUse <= s.powerOut;
   return s;
 }
 
-module.exports = { SLOTS, SLOT_LABEL, SLOT_CODE, MAX_LEVEL, CATALOG, mod, upgradeCost, buyPrice, shipStats };
+module.exports = { SLOTS, SLOT_LABEL, SLOT_CODE, MAX_LEVEL, MATERIALS_HOLD, CATALOG, mod, upgradeCost, buyPrice, shipStats };

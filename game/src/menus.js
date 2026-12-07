@@ -3,6 +3,7 @@
 const { S } = require('./util');
 const { randomUniverseName, randomCaptainName } = require('./galaxy');
 const { newCaptainGame, newGame, captainOf, log, update } = require('./sim');
+const { GALAXY_SIZES } = require('./galaxygen');
 const { loadSettings, saveUniverse, readSave, universeFromSave, gameFromSave, listUniverses, removeOldUniverses } = require('./saves');
 const { newUI } = require('./ui');
 
@@ -59,16 +60,18 @@ function tick(state, dt) {
   processPending(state);
 }
 
+// steps: [label, value] for a typed name, or [label, null, choices] for a pick from a list
+// (its value is the chosen index).
 function askNames(state, title, intro, steps, onDone) {
-  state.entry = { title, intro, steps: steps.map(([label, value]) => ({ label, value })), step: 0, msg: null, onDone };
+  state.entry = { title, intro, steps: steps.map(([label, value, choices]) => (choices ? { label, choices, value: 0 } : { label, value })), step: 0, msg: null, onDone };
 }
 
 function startNewUniverse(state) {
-  askNames(state, 'NEW UNIVERSE', 'Name your universe and your captain.',
-    [['Universe name', randomUniverseName(state.rnd)], ['Captain name', randomCaptainName(state.rnd)]],
-    ([uName, cName]) => {
+  askNames(state, 'NEW UNIVERSE', 'Name your universe and your captain, then choose the galaxy size.',
+    [['Universe name', randomUniverseName(state.rnd)], ['Captain name', randomCaptainName(state.rnd)], ['Galaxy size', null, GALAXY_SIZES.map((s) => s.label)]],
+    ([uName, cName, size]) => {
       const seed = state.seedArg != null ? state.seedArg : Math.floor(state.rnd() * 1e9);
-      enterGame(state, newGame(seed, uName, cName));
+      enterGame(state, newGame(seed, uName, cName, GALAXY_SIZES[size]));
       doSave(state, null);
     });
 }

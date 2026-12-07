@@ -7,8 +7,9 @@ const { MW, MH } = require('./galaxy');
 const { enterSystem, captainOf, nearestPlace, log } = require('./sim');
 
 // <dataDir>/settings.json and <dataDir>/saves/<universe-folder>/universe.json (+ universe.prev.json).
-// 2 = VS-003 star systems. Version-1 universes have no orbits to convert: removeOldUniverses deletes them.
-const SAVE_VERSION = 2;
+// 2 = VS-003 star systems, 3 = VS-003 Part 2 galaxy. Older universes cannot be converted
+// (their world has no galaxy around it): removeOldUniverses deletes them.
+const SAVE_VERSION = 3;
 
 const DEFAULT_SETTINGS = { version: 1, autosaveOnDock: true };
 
@@ -70,8 +71,10 @@ function serializeUniverse(game, savedAt) {
       systemId: game.systemId,
       knowledge: {
         surveyed: game.knowledge.surveyed.slice(),
-        systems: Object.fromEntries(Object.entries(game.knowledge.systems).map(([id, k]) =>
-          [id, { orbits: k.orbits, charts: Buffer.from(k.charts.buffer, k.charts.byteOffset, k.charts.byteLength).toString('base64') }])),
+        sectors: { ...game.knowledge.sectors },
+        systems: Object.fromEntries(Object.entries(game.knowledge.systems).map(([id, k]) => [id, k.charts
+          ? { state: k.state, orbits: k.orbits, charts: Buffer.from(k.charts.buffer, k.charts.byteOffset, k.charts.byteLength).toString('base64') }
+          : { state: k.state }])),
       },
       ship: { ...ship, docked: ship.docked ? ship.docked.id : null },
     } : null,
@@ -107,12 +110,14 @@ function gameFromSave(data, folder) {
   if (!universe.registry.some((r) => r.id === c.id && r.status === 'active')) return null;
   const systems = {};
   for (const [id, k] of Object.entries(c.knowledge.systems)) {
+    if (!k.charts) { systems[id] = { state: k.state }; continue; }
     const charts = Buffer.from(k.charts, 'base64');
     if (charts.length !== MW * MH) throw new Error('star charts are damaged');
-    systems[id] = { orbits: k.orbits, charts: new Uint8Array(charts) };
+    systems[id] = { state: k.state, orbits: k.orbits, charts: new Uint8Array(charts) };
   }
   const game = { seed: universe.seed, universe, captainId: c.id, systemId: null, g: null, ship: null, log: c.log || [],
-    time: c.time || 0, over: false, flags: {}, pending: {}, knowledge: { systems, surveyed: c.knowledge.surveyed.slice() } };
+    time: c.time || 0, over: false, flags: {}, pending: {},
+    knowledge: { sectors: { ...c.knowledge.sectors }, systems, surveyed: c.knowledge.surveyed.slice() } };
   const g = enterSystem(game, c.systemId);
   const ship = JSON.parse(JSON.stringify(c.ship));
   ship.docked = ship.docked ? g.stations.find((s) => s.id === ship.docked) || null : null;

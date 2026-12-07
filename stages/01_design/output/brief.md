@@ -1,145 +1,185 @@
-# Plan: VS-003 Procedural galaxy and star systems
+# Brief: VS-003 Part 2 Galaxy, sectors, factions and Shift travel
 
-Task: VS-003    Branch: task/VS-003-1 (Part 1)    Status: approved 2026-12-07    Date: 2026-12-07    Type: feature (epic)
-Source: `external docs/TASK-VS-003.txt` (feature specification, 33 functional requirements, 32 acceptance criteria).
+Task: VS-003-2    Branch: task/VS-003-2    Date: 2026-12-07    Type: feature (part 2 of 4)    Status: approved 2026-12-07
+Epic plan: `stages/01_design/output/VS-003-plan.md`. Spec: `external docs/TASK-VS-003.txt` (sections 2, 3, 5, 7, 8, 9, 10, 12).
+Spec requirements covered: 001–006, 010 (harvesting), 011, 012, 015 (galaxy and sector levels), 016–019, 020–023.
 
 ## What and why
-Today a universe is one flat 120 x 60 map of stars, planets, stations, asteroid fields and nebulae scattered by random walks. The spec replaces that with a **hierarchy**: Galaxy → Sector → Star system → Orbits and bodies → Points of interest, with factions, regional resources, anomalies, and **Shift Drive** travel as the progression gate between systems. Its one non-negotiable rule: a star system is an explicit orbital hierarchy (every planet orbits an identified star or star group, every moon a planet), shown clearly in ASCII, with stable names derived from the parent (`Asterion A III b`).
+Part 1 gave every universe one fully orbital star system. Part 2 builds the galaxy around it and gives the player a reason and a way to leave:
+- A grid of **sectors**, each a small grid of **star systems**.
+- **Factions** that own territory.
+- **Sector classifications** that decide what each region is rich in.
+- The **Shift Drive**, a new ship module that jumps between systems by burning **Shift Fuel**.
 
-This is the largest change since the prototype. It is planned as **one epic delivered in four parts**, each on its own branch, each leaving the game playable and fully self-tested.
+This completes the spec's core loop: explore the start system, earn credits, get a Shift Drive and fuel, jump out, and discover new regions and factions. Anomalies and salvage (Part 3) and balance sweeps (Part 4) come next.
 
-## How it fits the current game
+## Player experience
 
-The flight game stays. You still never steer directly: you plot waypoints and the ship flies itself on a grid, with A* routing, fog of war, fuel, hull, power and modules. What changes is the ground it flies over and what lies beyond it.
+**New Universe** asks for a universe name, a captain name and then a **galaxy size**: Small 5 x 5 (default), Medium 10 x 10 or Large 15 x 15 sectors. Each sector holds a 5 x 5 grid of system positions; some are empty.
 
-| Today | After VS-003 |
-|---|---|
-| One flat 120 x 60 map per universe | Each **star system** is a 120 x 60 flight grid, laid out by its orbits |
-| Stars and planets scattered at random | Star(s) at the centre, planets on **ordered orbit tracks**, moons beside their planet, asteroid belts as rings with gaps |
-| Planets named `Kazetor II` with no meaning | Formal designations by orbit order: `Asterion A I`, `A II`, circumbinary `Asterion AB I`, moons `Asterion A III a` |
-| Nav map is the only map | **Five views:** Bridge, System map (flight), System listing (orbital tree), Sector map, Galaxy map |
-| Nowhere to go beyond the map | Other systems and sectors, reached by **Shift Drive** jumps that burn **Shift Fuel** |
-| Stations are neutral shops | Stations, systems and sectors belong to **factions** (or are neutral, disputed, unclaimed, abandoned) |
-| Wrecks stored as data only | Wrecks become **Wreckage anomalies** that later captains can find and salvage |
+**Five views**, all reachable from the game (help line and controls updated):
 
-### System map (Part 1)
+| Key | View | Purpose |
+|---|---|---|
+| 1 | Bridge | as today |
+| 2 | System map | flight, as Part 1 |
+| 3 | System listing | orbital tree, as Part 1 |
+| 4 | **Sector map** (new) | the systems of the current sector; pick a jump destination |
+| 5 | **Galaxy map** (new) | all sectors; faction territory, classifications, danger; pick a destination sector |
+
+Sector map (illustrative, 80 x 24):
 ```
-                 :  :  :  :  :  :  :  :  :  :  :  :  :
-             :  :                                     :  :
-          :          :  :  :  :  o  :  :  :  :           :
-        :         :                             :          O    <- gas giant, outer band
-       :        :          :  :  :  :  :          :         :      with moons c c
-       :       :        :      #       :    o      :        :
-       :       %  %  %  :        *        :  %  %  % <- belt :  (gaps let ships through)
-       :        :        :    o        :          :         :
-        :         :         :  :  :  :          :          :
-          :          :  :  :  :  :  :  :  :  :           :
-             :  :                                     :  :
-                 :  :  :  :  :  :  :  :  :  :  :  :  :
+ SECTOR C3  Kazemon Reach    Mining Frontier   Hegemony   danger 2 |  Vexan
+      A    B    C    D    E                                        |  M-type red dwarf
+   +----+----+----+----+----+                                      |  Hegemony controlled
+ 1 | .  | sH | .  | .  | ?  |                                      |  explored
+   +----+----+----+----+----+                                      |
+ 2 | .  | .  | sH | .  | .  |                                      |  Distance 3.2
+   +----+----+----+----+----+                                      |  Jump cost 4 SF
+ 3 | sH | .  |[@H]| .  | s= |                                      |  REACHABLE
+   +----+----+----+----+----+                                      |  Enter: jump
+ 4 | .  | sH | .  | s- | .  |
+   +----+----+----+----+----+
+ 5 | .  | .  | sP | .  | .  |
+   +----+----+----+----+----+
+ @ you  s system  ? unknown  . empty   H P...: owner  = contested  - unclaimed
 ```
-Illustrative only. Orbits are ellipses twice as wide as tall (terminal cells are tall). The **System listing** view shows the same system as the spec's orbital tree, which is where parentage is unambiguous:
-```
-ASTERION  (single star, Hegemony controlled, danger 1)
-  Asterion A                 G-type main sequence
-  01 inner   Asterion A I    Volcanic    surveyed
-  02 inner   Asterion A II   Barren      charted
-  03 habit.  Asterion A III  Oceanic     charted   2 moons
-               Asterion A III a   Ice moon
-               Asterion A III b   Barren moon
-  04 belt    Asterion Belt I  (rocks: metals, minerals)
-  05 outer   Asterion A IV   Gas giant   unknown    rings
-  Stations   Kazetor Dock (orbits Asterion A III)
-```
-Selecting a line moves the map cursor to that body.
+Galaxy map: the same grid, one cell per sector. Each cell has two characters: the owner letter and a feature mark (`$` resource-rich, `!` dangerous, `R` ruins, `~` nebula). Unknown sectors show `..`. Everything has a legend line, and nothing is told apart by colour alone.
 
-## Key design decisions (recommendations)
+**Jumping:**
+1. Open the Sector map (or the Galaxy map, then a sector).
+2. Put the cursor on a known system.
+3. The side panel says whether it is reachable, or why not: no Shift Drive, drive offline, drive damaged, out of range, not enough Shift Fuel, docked, flying a course, or unknown destination.
+4. Press Enter and confirm with Y. The ship arrives at the edge of the destination system and holds there.
 
-1. **Keep the flight engine; change the ground.** A system's flight grid is drawn from its orbital data: star(s) at the centre, orbit tracks as a passable `:` tile, planets on their tracks at a fixed angle, moons one or two cells from their planet, belts as rings of `%` asteroid tiles with gaps (so tactical nav routes through and basic nav takes damage, exactly as asteroid fields work today). The fuel scoop, nebulae, docking, surveys and A* all keep working unchanged.
-2. **Static orbits.** Bodies do not move. The spec explicitly does not require orbital mechanics, and moving targets would break waypoint planning.
-3. **One naming scheme, always with the star letter.** Stars `Asterion A`, `Asterion B`; planets get the numeral of their orbit order around their parent: `Asterion A I`, `A II`...; circumbinary planets use the pair `Asterion AB I`; moons add lowercase letters `Asterion A III a`. Belts are named separately (`Asterion Belt I`) and do not take a planet numeral. Numerals are assigned only after the orbit order is final and never change. This matches the spec's own examples and stays unambiguous if a companion star is found later.
-4. **Multiple stars:** single (about 60%), binary (30%), trinary (8%), four or more (2%). A *close* pair sits at the centre with circumbinary (P-type) planets; a *wide* companion sits on an outer band with its own small S-type orbits. Each planet stores its parent (a star or a star group).
-5. **Orbit position drives the body.** Each system has 4–10 bands. With the star's luminosity they split into inner / habitable / outer zones, which weight planet class (volcanic and barren inside, oceanic and habitable in the zone, gas giants and ice outside), temperature, atmosphere and ice. Rule-based, not physics.
-6. **Generate the skeleton up front, the detail when first needed, then keep it.** At universe creation: galaxy, sectors, classifications, factions and each system's position and star configuration. A system's full detail (orbits, bodies, deposits, anomalies) is generated from its own seed the first time it is detected or visited, **then stored in the save and never regenerated**. Each stored system records the generator version that made it. This satisfies the spec's persistence and reproducibility rules and keeps a 15 x 15 galaxy's save small.
-7. **Knowledge is per captain; the world is per universe.** The universe holds what exists (bodies, deposits, anomalies, ownership). Each captain holds what they know: an exploration state per sector, system, body and anomaly (Unknown, Detected, Charted, Explored, Surveyed) plus their charts of systems they have flown in. A new captain inherits the world but not the knowledge, as in VS-001.
-8. **Shift travel is a module.** A new `SHIFT` slot takes a Shift Drive (Mk1–Mk3: range, fuel use, power draw). Shift Fuel is a separate tank. A jump is chosen on the Sector or Galaxy map, needs the drive powered, enough fuel, the ship undocked and not flying a course, and lands at the edge of the destination system. Unreachable destinations say why (no drive, out of range, not enough fuel, drive damaged).
-9. **Shift Fuel's three paths, kept small:** *buy* at stations; *harvest* with the existing fuel scoop while holding next to a gas giant that has exotic gas; *craft* at a station refinery from Exotic Gas or Rare Fuel Material in the hold. The refinery is a single fixed recipe, a placeholder until real crafting (VS-010).
-10. **Resources are data now, mining later.** Bodies and belts get deposits from the sector profile and their own class. Surveys reveal them. Extraction mechanics wait for VS-009, except what Shift Fuel needs.
-11. **Factions are generated and shown, not yet political.** 4–6 factions grow connected territories from home sectors. Borders become disputed, frontier and pirate sectors fill the gaps. In VS-003, ownership is stored per sector, system and station (and can change later without regenerating), shown on the maps, and affects only station stock and danger. Diplomacy and war are VS-004 and VS-005.
-12. **Terminal limits.** A 5 x 5 galaxy or sector grid fits 80 x 24 with a legend. Medium (10 x 10) and Large (15 x 15) maps scroll with the cursor. Glyphs are ASCII only, and never told apart by colour alone.
+Jumping takes a moment of universe time and is logged.
 
-## Delivery: four parts
+**Getting a Shift Drive and fuel** in the start system:
+- A start-system station always sells a **Shift Drive Mk1** for 1200cr (decision 4). A new captain has 400cr and two spare modules, so it takes several survey runs.
+- Every working station sells **Shift Fuel**.
+- The start system has a gas giant carrying **shift gas**, which can be harvested raw with the fuel scoop once surveyed, and a station **refinery** that turns it into Shift Fuel.
 
-| Part | Branch | Delivers | Playable result |
-|---|---|---|---|
-| **1 Star systems** | `task/VS-003-1` | Hierarchical world model and save format v2; star system generation: stellar configuration, orbit bands, planets, moons, rings, belts, stations, naming, zone-driven characteristics, deposits; system map drawn from orbits; System listing view; surveys reveal body details | A new universe is one fully orbital starting system |
-| **2 Galaxy, sectors, factions and Shift travel** | `task/VS-003-2` | Galaxy and sector grids (configurable size, 5 x 5 default), sector classifications and resource profiles, faction territories and ownership states, Sector and Galaxy map views, Shift Drive module, Shift Fuel (buy, harvest, refine), jumps between systems and sectors, exploration states, lazy system generation on arrival | Play the whole spec loop except anomalies |
-| **3 Anomalies, discovery and salvage** | `task/VS-003-3` | Nine anomaly categories placed on orbits and bodies, hidden until scanned, investigate for rewards and risks (salvage, Shift Fuel, data, modules including a Shift Drive, hull damage); dead captains' wrecks become Wreckage anomalies; resource discovery through scanning and surveys | Exploration objectives everywhere |
-| **4 Validation and balance** | `task/VS-003-4` | Generation sweeps over hundreds of seeds checking every structural and progression rule; tuning of prices, fuel, ranges and frequencies; the spec's acceptance list run end to end | VS-003 complete against the spec |
+## Design details
 
-Each part is designed, approved, built and tested through our pipeline like any task. Parts 2–4 each get their own brief before they start; this plan fixes their scope.
+### Galaxy generation (`genGalaxy`, new module `src/galaxygen.js`)
+Order (spec section 11):
+1. **Identity:** id, name, seed, size, generator version.
+2. **Sectors** with a seeded density field, so star density varies regionally (dense core, sparse rim, empty voids).
+3. **Classification** (primary + optional secondary) from position and density. For example: Dead Zone and Uncharted at the rim, Nebula in patches, Ancient Ruins rare.
+4. **Resource profiles:** per-resource multipliers from the classification. These feed `rollDeposits`, which already accepts a profile.
+5. **Factions:**
+   - 4–6 factions on a 5 x 5 galaxy, more on bigger ones. Classifications are drawn from the spec list.
+   - Each faction has a name, government, strength, economy, resource interests, attitude to the player and home sector.
+   - Territory grows by rounds of flood fill weighted by strength, so territories are connected.
+   - Where two factions meet, sectors become **contested**. Weak regions stay **unclaimed**. Pirate Syndicates take frontier gaps.
+6. **System skeletons** per sector: position in the 5 x 5 grid, name, seed and **ownership state** (controlled, contested, neutral, unclaimed, abandoned, hostile). Their count comes from density and classification.
+7. **The start:** a Standard sector near the centre, owned by a friendly major faction, danger 0–1. Its start system is generated in full with Part 1's guarantees, plus:
+   - a station selling Shift Fuel;
+   - a station with a Shift Drive Mk1 in stock;
+   - a station refinery;
+   - a gas giant with a shift-gas deposit (this replaces Part 1's exotic-gas guarantee).
 
-### Requirement coverage
+**Lazy detail:** a system's orbits and bodies are generated the first time a captain enters it, or looks at its listing once it is explored. The result is then stored in the save forever, with the generator version (plan decision 6). Classification shapes the system only through options that do not change Part 1's random sequence: profile, nebula chance, belt chance, artificial/exotic chance. A Standard system with the same seed is identical to Part 1's.
 
-| Part | Spec functional requirements |
-|---|---|
-| 1 | 007, 008, 009, 010 (belts and deposits as data), 015 (system level), 020 and 021 (for systems), 024–033 |
-| 2 | 001–006, 010 (harvesting), 011, 012, 016–019, 020 and 021 (galaxy and sectors), 022, 023 |
-| 3 | 013, 014, 015 (discovery) |
-| 4 | Validates all 33; owns the progression acceptance items (viable start, Shift Fuel always obtainable, multiple routes to a Shift Drive) |
+Ownership is stored per sector, per system and per station. It can change later without regenerating anything (spec 5.4, FR-022).
 
-## Part 1 in detail (the next build)
+### Exploration states (per captain, spec 9.1)
+| Level | Unknown | Detected | Charted | Explored | Surveyed |
+|---|---|---|---|---|---|
+| Sector | not shown | exists (`??`) | classification, owner, danger, system positions | visited | - |
+| System | not shown | position and name | owner, star configuration | visited (orbits charted) | every body surveyed |
 
-### Player experience
-- **New Universe** works as today and creates a universe whose world is one generated star system (the galaxy and sector layers exist in the data but hold just this system until Part 2).
-- The nav map becomes the **System map**: orbit tracks, planets on them, moons beside planets, belts with gaps, star(s) in the middle, stations orbiting their parent. The cursor panel shows the body's formal designation, class, parent, orbit and zone, plus what the captain knows.
-- New view **3 SYSTEM** (key `3`): the orbital listing above. Up/Down selects a body, Enter shows it on the System map. Bodies the captain has not detected are listed as `uncharted body` without details.
-- **Surveys** (flying onto a planet or moon, as today) now reveal class details and deposits, and survey pay depends on the body (a gas giant pays more than a barren rock).
-- Everything else plays as now: refit, market, fuel scoop near stars, asteroid damage, docking, saving, death and new captains.
+- **At the start:** the start sector is explored, and its systems are detected and their owners known. The 8 neighbouring sectors are detected.
+- **Entering a sector** charts it and detects its neighbours.
+- **Charts can be bought:** stations sell **sector charts** (100cr), which chart every sector within 2 of the station's sector.
 
-### Data model (save format v2)
-- `universe.world.galaxy`: `{ generator, size: { w, h }, sectors: [ { id, x, y, name, systems: [ { id, gx, gy, name, seed, stars, generated: { version, bands, bodies, stations } } ] } ] }`. In Part 1: 1 x 1 galaxy, 1 sector, 1 system.
-- Body: `{ id, kind: planet | moon | belt | ring | station, parentId, band, designation, class, size, gravity, atmosphere, temperature, hazards, deposits, biology, x, y }`. Stars: `{ id, designation, type, size, temperature, luminosity, age, stability, role }`.
-- Captain knowledge: `knowledge: { systems: { [id]: { state, charts } }, bodies: { [id]: state } }`. `charts` replaces today's single `known` grid.
-- `SAVE_VERSION` becomes 2.
-- **Old universes (version 1) cannot be converted**, because their worlds have no orbits to map onto. Decision: the new version **removes them automatically** at start-up (readable version-1 folders only; unreadable folders are left alone) and the main menu says how many were removed.
+### Shift Drive and Shift Fuel
+- **New slot `SHIFT`** (code `SD`) holds the Shift Drive. It is drawn on the ship art and listed on the bridge.
+- **Shift Drive** Mk1–Mk3:
 
-### Generation rules (Part 1)
-- Each system: seeded by `(universe seed, system id)`. Order: stars → orbit bands → assign bodies to bands (some empty) → moons and rings → belts → stations → final orbit order → designations → characteristics from zone and star → deposits.
-- 4–10 bands. At most one planet per band, unless a belt shares it. Planets on bands ≥ 2 cells apart on screen; moons and labels never overlap.
-- Planet classes: Terrestrial, Desert, Oceanic, Ice, Volcanic, Gas Giant, Toxic, Barren, Habitable, Artificial, Exotic (the last two rare).
-- **The starting system always has:** at least one station (the start), at least 4 surveyable bodies, an asteroid belt, and a gas giant with exotic gas (needed for Shift Fuel harvesting in Part 2).
-- Generation changes the world for every seed, so the "same seed gives the same galaxy" rule restarts at version 2. The new rule is that the same seed and generator version give the same system. Recorded in `procedural-generation.md`.
+  | | Mk1 | Mk2 | Mk3 |
+  |---|---|---|---|
+  | Range (grid units) | 4 | 7 | 11 |
+  | Fuel use (multiplier on distance) | 1.0 | 0.8 | 0.6 |
+  | Power | 2 | 3 | 3 |
 
-### Sections touched
-New modules `src/systemgen.js` (stars, orbits, bodies, naming, characteristics) and `src/resources.js` (resource catalog and deposit rules). Reworked `src/galaxy.js` (the world hierarchy; the old random-walk generator is retired), `src/sim.js` (current system, knowledge, surveys), `src/saves.js` (v2, version-1 handling), `src/ui.js` (system map glyphs, cursor panel), `src/render.js` and `src/input.js` (System listing view), `src/controls.js` (new keys). Docs: `architecture.md`, `procedural-generation.md`, `pathfinding.md` (orbit tile costs), `game-design-and-balance.md`.
+  Base price 1200cr (decision 4). Upgrades work like any module.
+- **Distance:** galaxy-wide grid position, (sector x · 5 + system x, sector y · 5 + system y), Euclidean. Cost = ⌈distance · fuel use⌉ Shift Fuel, minimum 1. Inter-sector jumps work the same way, just further.
+- **Shift Fuel tank:** `ship.shiftFuel`, capacity 8, separate from normal fuel. Shown on the HUD as `SF n/8`.
+- **The drive can be damaged:** an asteroid impact while hull is below 50% has a 10% chance to damage it. A hull repair at a station fixes it. A damaged or unpowered drive cannot jump, and the reason is shown.
+- **Shift gas** (new resource `shift_gas`, tier rare) is the unique gas Shift Fuel is made from. It occurs as a deposit in some gas giants (about 15%) and is the only thing the refinery turns into fuel.
+- **Three ways to get Shift Fuel** (FR-018, decision 3):
+  1. **Buy** ready-made Shift Fuel at stations: 30cr a unit. Higher in dangerous or hostile space; none at abandoned stations.
+  2. **Harvest, then refine:** hold within 2 cells of a gas giant you have surveyed that has a shift-gas deposit, with the fuel scoop on. Raw **shift gas** collects in the materials hold at `0.1 x scoop level` units a second. Raw gas cannot be used by the drive: a station **refinery** turns 1 shift gas into 1 Shift Fuel for 5cr.
+  3. **Synthesise from rare gases:** the refinery also makes 1 shift gas from 3 **exotic gas** for 25cr, which is then refined as above. Exotic gas is harvested the same way from exotic-gas giants, or bought cheaply at markets in sectors rich in it.
+- The ship gets a **materials hold** (`ship.materials`, 20 units) for shift gas and exotic gas.
+- **Refineries:** at least one station in the start system, plus stations in Industrial, Mining and Military sectors.
 
-### Part 1 acceptance (each becomes a self-test check)
-- [ ] A new universe contains a hierarchical world (galaxy → sector → system) saved as format v2.
-- [ ] Every system has 1–4 stars with type, size, temperature, luminosity, age, stability and role.
-- [ ] Every system has ordered orbit bands; empty bands are allowed; no two planets share a band.
-- [ ] Every planet has a parent star or star group, and every moon a parent planet. Checked over 300 seeds: no body without a valid parent.
-- [ ] Close-pair systems have circumbinary planets named `AB`; wide-companion systems have S-type planets around the companion named `B`.
-- [ ] Planet numerals follow orbit order around each parent (I, II, III...); moon letters follow (a, b, c...); belts don't take numerals. Checked over 300 seeds.
-- [ ] Designations never change: identical after save and load, and after the knowledge state changes.
-- [ ] Planet class, temperature and ice follow the zone (no volcanic worlds in the outer zone, no gas giants innermost, over 300 seeds).
-- [ ] Belts sit on a band, contain deposits, and always leave a gap A* can route through.
-- [ ] The System map draws stars, tracks, planets, moons, belts and stations with no two objects in one cell, and every body sits on its band's track.
-- [ ] The System listing shows the orbital tree in order with correct parentage, fits 80 x 24, and scrolls for big systems.
-- [ ] Undetected bodies show no details; surveying a body reveals its class details and deposits for that captain only.
-- [ ] The starting system guarantees hold over 300 seeds.
-- [ ] The same seed and generator version give an identical system.
-- [ ] A version-1 universe is removed automatically at start-up; unreadable folders are left alone; the main menu reports the count.
-- [ ] All existing VS-001 behaviour still passes (menus, saves, death, new captain, options, controls).
+### Factions in play (deliberately light; diplomacy is VS-004)
+- The station market's stock leans to the owner's character. Military means shields and reactors, Corporate means engines and nav, Scientific means sensors. Shift Drives are stocked by Government, Corporate and Military stations.
+- **Prices:** pirate and hostile-owned stations charge +50%. Danger adds +5% per level. Abandoned systems have no working station.
+- Attitude and danger are **shown**, and stored for VS-004/VS-005, but there is no combat or reputation yet.
 
-### Out of scope for Part 1
-Galaxy and sector maps, factions, Shift travel and fuel (Part 2). Anomalies and wreck salvage (Part 3). Mining, crafting, diplomacy, combat (VS-004 and later in the spec's list).
+### Save format
+- `SAVE_VERSION` 3. Part 1 universes (version 2) are removed at start-up by the existing `removeOldUniverses`. See question 1.
+- The world adds `galaxy.sectors` (full grid), `galaxy.factions` and system skeletons.
+- Captain knowledge adds `sectors` and system states.
+- The ship adds `shiftFuel`, `materials` and the `shift` slot.
 
-## Effect on the existing plan
-- **"VS-003 Wrecks and salvage" is absorbed into Part 3.** Dead captains' wrecks become Wreckage anomalies, using the wreck data VS-001 already stores.
-- The spec's suggested future tasks (VS-004 diplomacy to VS-014 scanning equipment) keep their numbers if the parts use `VS-003-N` branches (question 1).
+### Balance impact
+- A new long-term credit sink (drive 1200cr, fuel 30cr/unit) gives surveys a purpose beyond module upgrades.
+- Start-system surveys are worth about 500–900cr. Getting a drive should take several survey rounds plus selling a spare module.
+- Harvesting is free but slow. Refining is cheapest in the right sectors, which rewards geography (spec 7.2).
+
+## Sections touched
+New modules:
+- `src/galaxygen.js` (sectors, classifications, profiles, factions, territory, skeletons)
+- `src/travel.js` (distance, jump checks with reasons, jump, arrival)
+- `src/stations.js` (station services moved out of `sim.js`, which is at 364 lines, plus Shift Fuel, refinery and charts)
+- `src/starmaps.js` (Sector and Galaxy map views)
+
+Changed modules:
+- `world.js`: `genWorld` uses galaxygen; lazy `ensureSystem`
+- `systemgen.js`: generation options, no change for Standard
+- `catalog.js`: SHIFT slot, Shift Drive
+- `sim.js`: harvesting, drive damage, knowledge levels
+- `saves.js`: v3
+- `menus.js`: galaxy size step
+- `ui.js`: HUD shift fuel, ship art
+- `controls.js`, `input.js`, `render.js`
+
+Docs: architecture, procedural generation, balance, pathfinding (none expected), selftest guide.
+
+## Acceptance (each becomes a self-test check)
+- [ ] Galaxies generate at 5 x 5 (default), 10 x 10 and 15 x 15 from the New Universe flow. Custom sizes work in code.
+- [ ] Every sector has a unique id, coordinates, name, classification, resource profile, owner or ownership state, danger and its own system grid with empty positions.
+- [ ] Sectors are not uniform: over 100 seeds, system counts vary with density, and several classifications and both rich and sparse regions occur in every galaxy.
+- [ ] Classification shapes resources: across many systems, deposits of a sector's favoured resources are more common than in Standard sectors.
+- [ ] Factions: 4+ per 5 x 5 galaxy, each with the spec's properties. Each faction's territory is connected. Contested sectors only occur where two factions border. Every system has an owner or an alternative ownership state.
+- [ ] Ownership can be changed in data without regenerating (a test changes a system's owner, saves, loads and sees it kept).
+- [ ] Galaxy and Sector maps render at 80 x 24 with a legend. Larger galaxies scroll. Unknown, detected, charted and explored places look different.
+- [ ] Without a Shift Drive, no jump is possible, and the reason is shown.
+- [ ] Each refusal reason is reported: offline, damaged, out of range, not enough fuel, docked, flying, unknown destination.
+- [ ] A jump consumes the stated Shift Fuel. The ship arrives at the edge of the destination system, which is then generated, stored and explored. The ship can fly there normally and jump back.
+- [ ] A revisited system is identical (bodies, designations, station stock changes kept). Lazy generation produces the same system whenever it happens.
+- [ ] Shift Fuel can be bought. Raw shift gas can be harvested at a surveyed shift-gas giant and only becomes fuel at a refinery. Exotic gas can be synthesised into shift gas at a refinery, at a cost.
+- [ ] Over 300 seeds, the start system always has a station selling Shift Fuel, a Shift Drive Mk1 for 1200cr, a refinery and a shift-gas giant.
+- [ ] The same seed reproduces the same galaxy: sectors, factions, skeletons and lazily generated systems.
+- [ ] A new captain inherits the world (ownership, stored systems, wrecks) but none of the dead captain's knowledge.
+- [ ] Version-2 universes are removed at start-up (if question 1 is answered that way).
+- [ ] All existing checks still pass.
+
+## Out of scope
+- Anomalies, wreck salvage, a Shift Drive found in anomalies (Part 3).
+- Generation sweeps and price tuning across hundreds of seeds (Part 4).
+- Diplomacy, reputation, missions, combat, patrols (VS-004 onwards).
+- Mining beyond Shift Fuel harvesting (VS-009).
+- General crafting (VS-010).
 
 ## Decisions (Harvey, 2026-12-07)
-1. Branches: `task/VS-003-1` … `task/VS-003-4` (recommendation accepted).
-2. Old universes: removed automatically by the new version.
-3. Shift Fuel crafting: single fixed station-refinery recipe is OK.
-4. Wrecks and salvage: folded into Part 3 as Wreckage anomalies.
+1. Part 1 (version 2) universes are removed automatically.
+2. Galaxy size step at New Universe: yes, Small preselected.
+3. Shift Fuel is made from a unique **shift gas**. Harvested from space it is raw and must be refined. The refinery can also make it from rare gases (exotic gas) at a cost. Buying ready-made fuel at stations stays.
+4. Shift Drive Mk1 costs 1200cr.
+
+Also: adding `shift_gas` to the deposit table changes generation output, so `SYSTEM_GEN_VERSION` becomes 2.

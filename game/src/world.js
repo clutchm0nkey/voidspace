@@ -1,36 +1,73 @@
 'use strict';
-// The world hierarchy (galaxy -> sectors -> systems) and the flight grid built from one system.
-// genWorld runs once per universe; the generated systems are then stored in the save and never
-// regenerated. buildGrid turns a stored system into the tiles the ship flies over.
+// The world: the galaxy skeleton (galaxygen.js) plus fully generated star systems, and the
+// flight grid built from one system. A system is generated the first time it is needed
+// (ensureSystem), then stored in the save and never regenerated. Stations are outfitted
+// from their sector and owner when their system is generated.
 const { mulberry32, S } = require('./util');
-const { MW, MH, T, inb, idx, randomName } = require('./galaxy');
-const { SYSTEM_GEN_VERSION, genSystem, startReady, beltCell } = require('./systemgen');
+const { CATALOG } = require('./catalog');
+const { MW, MH, T, inb, idx } = require('./galaxy');
+const { genSystem, startReady, beltCell } = require('./systemgen');
+const { SECTOR_CLASSES, hashStr, systemSeed, systemOptions, genGalaxy } = require('./galaxygen');
 
-const WORLD_GEN = `systems-v${SYSTEM_GEN_VERSION}`;
+const findSector = (galaxy, id) => galaxy.sectors.find((s) => s.id === id.split('.')[0]) || null;
+const findFaction = (galaxy, id) => galaxy.factions.find((f) => f.id === id) || null;
 
-// A stable 32-bit number from a string, to mix system ids into seeds.
-function hashStr(s) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return h >>> 0;
+// Position on the galaxy-wide grid of system positions (Shift distances are measured on it).
+function globalPos(galaxy, sys) {
+  const sec = findSector(galaxy, sys.id);
+  return { x: sec.x * galaxy.sectorGrid.w + sys.gx, y: sec.y * galaxy.sectorGrid.h + sys.gy };
 }
-const systemSeed = (seed, id, attempt) => (Math.imul(seed ^ hashStr(id), 2654435761) + attempt * 0x9e3779b1) >>> 0;
 
-// Part 1: a 1 x 1 galaxy holding one sector and one system, the start. The start system is
-// re-rolled (attempt 0, 1, 2...) until its guarantees hold, so every seed gets a viable start.
-function genWorld(seed) {
-  const rnd = mulberry32((seed ^ 0x5eed) >>> 0);
-  const sectorName = `${randomName(rnd)} Sector`, systemName = randomName(rnd);
-  const sectorId = 'A1', systemId = `${sectorId}.C3`;
-  let system = null;
-  for (let attempt = 0; !system || !startReady(system); attempt++) {
+// Services, prices and stock from the system's owner and sector. Seeded by the system id.
+function outfitStations(galaxy, sec, sys, isStart) {
+  const rnd = mulberry32((hashStr(sys.id) ^ galaxy.seed ^ 0x57a7) >>> 0);
+  const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  const owner = sys.owner ? findFaction(galaxy, sys.owner) : null;
+  const refineryChance = SECTOR_CLASSES[sec.classification].refinery || 0.1;
+  sys.stations.forEach((stn, i) => {
+    const abandoned = sys.state === 'abandoned';
+    stn.owner = sys.owner;
+    stn.abandoned = abandoned;
+    stn.priceMult = Math.round((sys.state === 'hostile' ? 1.5 : 1) * (1 + 0.05 * sec.danger) * 100) / 100;
+    stn.refinery = !abandoned && (isStart ? i === 0 : rnd() < refineryChance);
+    stn.materials = {};
+    if (abandoned) { stn.shop = []; return; }
+    if ((sec.profile.exotic_gases || 1) >= 1.5) stn.materials.exotic_gases = 6;
+    else if (rnd() < 0.2) stn.materials.exotic_gases = 10;
+    if (owner) {
+      const lean = Object.keys(CATALOG).filter((k) => owner.lean.includes(CATALOG[k].slot));
+      stn.shop.push({ id: lean[ri(0, lean.length - 1)], level: ri(1, 2) });
+    }
+    const sellsDrive = isStart ? i === Math.min(1, sys.stations.length - 1) : owner && owner.drives && rnd() < 0.4;
+    if (sellsDrive) stn.shop.unshift({ id: 'shift_drive', level: isStart ? 1 : ri(1, 2) });
+  });
+}
+
+// The galaxy for a new universe. The start system is generated at once and re-rolled
+// (attempt 0, 1, 2...) until its guarantees hold, so every seed gets a viable start.
+function genWorld(seed, size) {
+  const galaxy = genGalaxy(seed, size);
+  const sec = findSector(galaxy, galaxy.start.systemId), skel = sec.systems[0];
+  let sys = null, attempt = 0;
+  for (; !sys || !startReady(sys); attempt++) {
     if (attempt > 500) throw new Error('no viable start system');
-    system = genSystem(systemSeed(seed, systemId, attempt), systemId, systemName, { start: true });
+    sys = genSystem(systemSeed(seed, skel.id, attempt), skel.id, skel.name, { ...systemOptions(sec), start: true });
   }
-  system.gx = 0; system.gy = 0;
-  return { generator: WORLD_GEN, size: { w: 1, h: 1 },
-    sectors: [{ id: sectorId, x: 0, y: 0, name: sectorName, classification: 'Standard', systems: [system] }],
-    start: { sectorId, systemId, stationId: system.start } };
+  Object.assign(skel, sys, { seed: skel.seed, attempt: attempt - 1, generated: true });
+  outfitStations(galaxy, sec, skel, true);
+  galaxy.start.stationId = skel.start;
+  return galaxy;
+}
+
+// The stored system, generated now if nobody has needed it before.
+function ensureSystem(galaxy, id) {
+  const sec = findSector(galaxy, id), skel = sec && sec.systems.find((s) => s.id === id);
+  if (!skel) return null;
+  if (!skel.generated) {
+    Object.assign(skel, genSystem(skel.seed, skel.id, skel.name, systemOptions(sec)), { seed: skel.seed, generated: true });
+    outfitStations(galaxy, sec, skel, false);
+  }
+  return skel;
 }
 
 function findSystem(galaxy, id) {
@@ -114,4 +151,4 @@ function baseCharts(g) {
   return k;
 }
 
-module.exports = { genWorld, findSystem, buildGrid, baseCharts };
+module.exports = { genWorld, ensureSystem, findSystem, findSector, findFaction, globalPos, buildGrid, baseCharts };

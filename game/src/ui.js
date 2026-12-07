@@ -1,16 +1,18 @@
 'use strict';
 // Drawing the game views: HUD, bridge, system map, log and help line, game-over box.
 const { clamp, S, fit } = require('./util');
-const { SLOTS, SLOT_LABEL, SLOT_CODE, MAX_LEVEL, CATALOG, upgradeCost, buyPrice, shipStats } = require('./catalog');
+const { SLOTS, SLOT_LABEL, SLOT_CODE, MAX_LEVEL, CATALOG, upgradeCost, shipStats } = require('./catalog');
 const { MW, MH, T, TILE, inb, idx } = require('./galaxy');
 const { astar, planRoute, routeEstimate } = require('./pathing');
 const { captainOf, poiAt } = require('./sim');
+const { marketRows, price } = require('./stations');
 const { helpLine } = require('./controls');
 const { targetLines } = require('./systemview');
 
 function newUI() {
   // options: the in-game options menu ({ sel }) while it is open; the game is paused meanwhile.
-  return { view: 'bridge', mode: 'slots', slotSel: 0, listSel: 0, cursor: null, tabIdx: -1, sysSel: 0, options: null, msg: null };
+  return { view: 'bridge', mode: 'slots', slotSel: 0, listSel: 0, cursor: null, tabIdx: -1, sysSel: 0,
+    mapSector: null, secCur: { x: 2, y: 2 }, galCur: { x: 0, y: 0 }, options: null, msg: null };
 }
 
 const SHIP_ART = [
@@ -23,7 +25,7 @@ const SHIP_ART = [
   '   / SH  |  RX  |  UT \\',
   '  <______|------|______>',
   '         |  EN  |',
-  '          \\____/',
+  '          \\_SD_/',
 ];
 
 function bar(v, max, n) { const f = Math.round(clamp(v / max, 0, 1) * n); return '#'.repeat(f) + '-'.repeat(n - f); }
@@ -50,13 +52,17 @@ function drawHud(scr, game, ui) {
   seg('FUEL ', S.gray); seg(`[${bar(ship.fuel, st.fuelCap, 8)}]`, levelStyle(ship.fuel / st.fuelCap)); seg(` ${Math.floor(ship.fuel)}/${st.fuelCap}  `, S.white);
   seg('PWR ', S.gray); seg(`${st.powerUse}/${st.powerOut}  `, st.powerOk ? S.bgreen : S.bold + S.bred);
   seg('CR ', S.gray); seg(`${ship.credits}  `, S.byellow);
-  seg('DATA ', S.gray); seg(`${ship.surveys}`, S.bgreen);
+  seg('DATA ', S.gray); seg(`${ship.surveys}  `, S.bgreen);
+  const drive = ship.slots.shift;
+  seg('SF ', S.gray); seg(`${ship.shiftFuel}/${st.shiftCap}`, drive && drive.damaged ? S.bred : S.bcyan);
 
   scr.put(1, 1, ' 1 BRIDGE ', ui.view === 'bridge' ? S.inv + S.bcyan : S.gray);
-  scr.put(12, 1, ' 2 SYS MAP ', ui.view === 'map' ? S.inv + S.bcyan : S.gray);
-  scr.put(24, 1, ' 3 LISTING ', ui.view === 'system' ? S.inv + S.bcyan : S.gray);
+  scr.put(12, 1, ' 2 MAP ', ui.view === 'map' ? S.inv + S.bcyan : S.gray);
+  scr.put(20, 1, ' 3 LIST ', ui.view === 'system' ? S.inv + S.bcyan : S.gray);
+  scr.put(29, 1, ' 4 SECTOR ', ui.view === 'sector' ? S.inv + S.bcyan : S.gray);
+  scr.put(40, 1, ' 5 GALAXY ', ui.view === 'galaxy' ? S.inv + S.bcyan : S.gray);
   const [txt, sty] = statusText(game);
-  scr.put(Math.max(36, scr.w - txt.length - 2), 1, txt, sty);
+  scr.put(Math.max(52, scr.w - txt.length - 2), 1, fit(txt, scr.w - 53), sty);
 }
 
 function drawBridge(scr, game, ui, top, bottom) {
@@ -118,13 +124,13 @@ function drawBridge(scr, game, ui, top, bottom) {
   }
   if (ui.mode === 'shop') {
     const stn = ship.docked;
-    scr.put(px, y++, `MARKET: ${stn.name}`, S.bold + S.bmagenta);
-    const rows = shopRows(ship);
-    rows.forEach((r, i) => {
-      if (y > bottom) return;
-      const sel = i === ui.listSel;
+    scr.put(px, y++, fit(`MARKET: ${stn.name}${stn.abandoned ? ' (abandoned)' : ''}`, pw), S.bold + S.bmagenta);
+    const rows = marketRows(game), win = bottom - y + 1;
+    const first = Math.max(0, Math.min(ui.listSel - (win >> 1), rows.length - win));
+    rows.slice(first, first + win).forEach((r, k) => {
+      const i = first + k, sel = i === ui.listSel;
       scr.put(px, y, sel ? '>' : ' ', S.bcyan);
-      scr.put(px + 2, y++, fit(r.label, pw - 2), (sel ? S.inv : '') + (r.kind === 'buy' ? S.white : S.gray));
+      scr.put(px + 2, y++, fit(r.label, pw - 2), (sel ? S.inv : '') + r.style);
     });
     if (!rows.length) scr.put(px + 2, y, 'Nothing to trade.', S.gray);
     return;
@@ -134,7 +140,7 @@ function drawBridge(scr, game, ui, top, bottom) {
     const def = CATALOG[m.id];
     scr.put(px, y++, fit(`${def.name} Mk${m.level} - ${def.desc}`, pw), S.bold + S.bcyan);
     scr.put(px + 2, y++, fit(def.describe(def.stats(m.level)), pw - 2), S.white);
-    const up = m.level >= MAX_LEVEL ? 'Max level.' : ship.docked ? `U: upgrade to Mk${m.level + 1} for ${upgradeCost(m)}cr` : `Upgrade Mk${m.level + 1}: ${upgradeCost(m)}cr (dock first)`;
+    const up = m.damaged ? 'DAMAGED: repair at a station (R).' : m.level >= MAX_LEVEL ? 'Max level.' : ship.docked ? `U: upgrade to Mk${m.level + 1} for ${price(ship.docked, upgradeCost(m))}cr` : `Upgrade Mk${m.level + 1}: ${upgradeCost(m)}cr (dock first)`;
     scr.put(px + 2, y++, fit(up, pw - 2), S.gray);
   } else {
     scr.put(px, y++, `${SLOT_LABEL[slot]} slot is empty.`, S.gray);
@@ -142,7 +148,10 @@ function drawBridge(scr, game, ui, top, bottom) {
     y++;
   }
   y++;
-  if (y <= bottom) scr.put(px, y++, `CARGO HOLD (${ship.cargo.length})`, S.bold + S.bwhite);
+  const mats = Object.entries(ship.materials).filter(([, v]) => v >= 0.01).map(([k, v]) => `${k === 'shift_gas' ? 'shift gas' : 'exotic gas'} ${Math.floor(v)}`);
+  if (y <= bottom) scr.put(px, y, `CARGO HOLD (${ship.cargo.length})`, S.bold + S.bwhite);
+  if (y <= bottom && mats.length) scr.put(px + 16, y, fit(`raw: ${mats.join(', ')}`, pw - 16), S.byellow);
+  y++;
   ship.cargo.forEach((c, i) => {
     if (y > bottom) return;
     if (y === bottom && i < ship.cargo.length - 1) { scr.put(px + 2, y++, `+${ship.cargo.length - i} more`, S.gray); return; }
@@ -157,12 +166,6 @@ function swapOptions(ship, slot) {
   return opts;
 }
 
-function shopRows(ship) {
-  const rows = [];
-  ship.docked.shop.forEach((it, i) => rows.push({ kind: 'buy', i, label: `BUY  ${CATALOG[it.id].name} Mk${it.level} [${CATALOG[it.id].slot}] ${buyPrice(it)}cr` }));
-  ship.cargo.forEach((c, i) => rows.push({ kind: 'sell', i, label: `SELL ${CATALOG[c.id].name} Mk${c.level} ${Math.round(buyPrice(c) * 0.4)}cr` }));
-  return rows;
-}
 
 // Cache plan/preview routes so A* only runs when something changed.
 function mapRoutes(game, ui) {
@@ -254,11 +257,14 @@ function drawGameOver(scr, state) {
   line(5, helpLine('over'), S.inv + S.bold + S.red);
 }
 
+// The log shows 9 lines when the terminal has room (29+ rows), down to 4 at 24 rows.
+const logRows = (h) => Math.max(4, Math.min(9, h - 20));
+
 function drawLogAndHelp(scr, state) {
-  const { game } = state, ly = scr.h - 6;
+  const { game } = state, n = logRows(scr.h), ly = scr.h - 2 - n;
   scr.hline(0, ly, scr.w, '-', S.gray);
   scr.put(2, ly, ' LOG ', S.gray);
-  game.log.slice(-4).forEach((l, i) => scr.put(1, ly + 1 + i, fit(l.msg, scr.w - 2), l.style));
+  game.log.slice(-n).forEach((l, i) => scr.put(1, ly + 1 + i, fit(l.msg, scr.w - 2), l.style));
   scr.put(1, scr.h - 1, fit(helpLine(helpContext(state)), scr.w - 2), S.bcyan);
 }
 
@@ -268,8 +274,10 @@ function helpContext(state) {
   if (game.over) return 'over';
   if (ui.view === 'map') return 'map';
   if (ui.view === 'system') return 'system';
+  if (ui.view === 'sector') return 'sector';
+  if (ui.view === 'galaxy') return 'galaxy';
   if (ui.mode !== 'slots') return 'list';
   return game.ship.docked ? 'docked' : 'bridge';
 }
 
-module.exports = { newUI, drawHud, drawBridge, swapOptions, shopRows, drawMap, drawLogAndHelp, drawGameOver };
+module.exports = { logRows, newUI, drawHud, drawBridge, swapOptions, drawMap, drawLogAndHelp, drawGameOver };
