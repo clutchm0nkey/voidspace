@@ -2,7 +2,7 @@
 
 ## What it does today
 
-`node game/starship.js --selftest` runs `game/test/selftest.js` without a terminal, in three parts. The test file `require`s the modules in `game/src/` directly, so it can reach anything a module exports:
+`node game/starship.js --selftest` runs `game/test/selftest.js` without a terminal, in four parts. The test file `require`s the modules in `game/src/` directly, so it can reach anything a module exports:
 
 **`selftestNavigation`** (seed 12345)
 1. Basic nav refuses an over-long leg; refit to a Tactical Navigator moves the old one to cargo.
@@ -23,6 +23,16 @@
 - World hierarchy and save format v2; designations stable through knowledge changes and save/load; per-captain surveys.
 - System listing: uncharted bodies hide their names, surveyed bodies show details and deposits, Enter jumps to the map, fits 80x24 and scrolls.
 - Version-1 universes removed at start-up, unreadable ones kept.
+
+**`selftestGalaxy`** (`game/test/galaxytest.js`, VS-003 Part 2)
+- 100 galaxies: sector properties, ownership states, connected faction territory, contested only on borders, non-uniform; all three sizes and a custom 3 x 7; same seed gives the same galaxy.
+- Classification shapes resources (Mining vs Standard rare metals); lazy generation is order-independent.
+- Knowledge at the start; Galaxy and Sector maps (including 15 x 15 scrolling).
+- Every jump refusal reason; a confirmed jump, arrival outside the orbits, flying there, jumping back to an unchanged system.
+- Shift Fuel bought, raw shift gas harvested then refined, shift gas synthesised from exotic gas; sector charts; drive damage and repair; rescue tow from a station-less system.
+- Ownership changes survive save/load; a new captain inherits the world, not the charts; version-2 universes removed.
+
+Set `VS_TRACE=1` to print the stack trace of a failure.
 
 Any failed `assert` throws; the temp folder is removed, `FAIL: ...` is printed and the exit code is 1. Success ends with `SELFTEST OK`.
 

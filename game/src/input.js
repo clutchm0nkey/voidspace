@@ -3,11 +3,14 @@
 const { clamp, S } = require('./util');
 const { SLOTS, CATALOG, shipStats } = require('./catalog');
 const { MW, MH, T, idx } = require('./galaxy');
-const { captainOf, log, poiAt, addWaypoint, engage, allStop, dock, refuel, repair, upgrade, buy, sell,
-  install, emergencyTow, bodyKnowledge } = require('./sim');
+const { captainOf, log, poiAt, addWaypoint, engage, allStop, dock, install, bodyKnowledge, sectorState } = require('./sim');
+const { refuel, repair, upgrade, marketRows } = require('./stations');
+const { jumpInfo, jump, emergencyTow } = require('./travel');
+const { findSector } = require('./world');
+const { sectorSystemAt } = require('./starmaps');
 const { saveSettings, listUniverses, deleteUniverse } = require('./saves');
 const { controlsLines } = require('./controls');
-const { swapOptions, shopRows } = require('./ui');
+const { swapOptions } = require('./ui');
 const { moveSystemSel, selectedTarget } = require('./systemview');
 const { MAIN_ITEMS, OPTIONS, NAME_MAX, openMainMenu, continueTarget, mainItemEnabled, doSave,
   startNewUniverse, recruitCaptain, playUniverse } = require('./menus');
@@ -37,6 +40,16 @@ function handleEntry(state, str, key) {
     state.entry = null;
     return;
   }
+  if (step.choices) {
+    if (name === 'left' || name === 'up') step.value = (step.value + step.choices.length - 1) % step.choices.length;
+    if (name === 'right' || name === 'down') step.value = (step.value + 1) % step.choices.length;
+  }
+  if (isEnter(name) && step.choices) {
+    if (e.step < e.steps.length - 1) { e.step++; return; }
+    state.entry = null;
+    return e.onDone(e.steps.map((s) => s.value));
+  }
+  if (step.choices) return;
   if (isEnter(name)) {
     const v = step.value.trim();
     if (!v) { e.msg = 'A name cannot be empty.'; return; }
@@ -158,9 +171,13 @@ function handleGameKey(state, str, key) {
       }
       case 'm': case '2': ui.view = 'map'; if (!ui.cursor) ui.cursor = { x: ship.x, y: ship.y }; return;
       case 'escape': case '1': ui.view = 'bridge'; return;
+      case '4': openSectorMap(game, ui); return;
+      case '5': openGalaxyMap(game, ui); return;
     }
     return;
   }
+
+  if (ui.view === 'sector' || ui.view === 'galaxy') return handleStarMapKey(state, name);
 
   if (ui.view === 'map') {
     const step = key.shift ? 5 : 1;
@@ -188,6 +205,8 @@ function handleGameKey(state, str, key) {
       }
       case 'escape': case 'm': case '1': ui.view = 'bridge'; return;
       case '3': ui.view = 'system'; return;
+      case '4': openSectorMap(game, ui); return;
+      case '5': openGalaxyMap(game, ui); return;
       case 'b': emergencyTow(game); return;
     }
     return;
@@ -196,7 +215,7 @@ function handleGameKey(state, str, key) {
   // bridge
   if (ui.mode === 'swap' || ui.mode === 'shop') {
     const slot = SLOTS[ui.slotSel];
-    const n = ui.mode === 'swap' ? swapOptions(ship, slot).length : shopRows(ship).length;
+    const n = ui.mode === 'swap' ? swapOptions(ship, slot).length : marketRows(game).length;
     if (name === 'escape') { ui.mode = 'slots'; return; }
     if (name === 'up') { ui.listSel = Math.max(0, ui.listSel - 1); return; }
     if (name === 'down') { ui.listSel = Math.min(Math.max(0, n - 1), ui.listSel + 1); return; }
@@ -206,9 +225,9 @@ function handleGameKey(state, str, key) {
         if (opts.length) install(game, slot, opts[ui.listSel]);
         ui.mode = 'slots';
       } else {
-        const r = shopRows(ship)[ui.listSel];
-        if (r) r.kind === 'buy' ? buy(game, r.i) : sell(game, r.i);
-        ui.listSel = Math.min(ui.listSel, Math.max(0, shopRows(ship).length - 1));
+        const r = marketRows(game)[ui.listSel];
+        if (r) r.act();
+        ui.listSel = Math.min(ui.listSel, Math.max(0, marketRows(game).length - 1));
       }
     }
     return;
@@ -249,8 +268,55 @@ function handleGameKey(state, str, key) {
       ui.tabIdx = -1;
       return;
     case '3': ui.view = 'system'; return;
+    case '4': openSectorMap(game, ui); return;
+    case '5': openGalaxyMap(game, ui); return;
     case 'x': allStop(game); return;
     case 'b': emergencyTow(game); return;
+  }
+}
+
+// Views 4 and 5 open on the ship's own sector.
+function openSectorMap(game, ui, sectorId) {
+  const here = game.universe.world.galaxy.sectors.flatMap((s) => s.systems).find((s) => s.id === game.systemId);
+  ui.mapSector = sectorId || game.systemId.split('.')[0];
+  ui.secCur = ui.mapSector === game.systemId.split('.')[0] ? { x: here.gx, y: here.gy } : { x: 2, y: 2 };
+  ui.view = 'sector';
+}
+function openGalaxyMap(game, ui) {
+  const sec = findSector(game.universe.world.galaxy, game.systemId);
+  ui.galCur = { x: sec.x, y: sec.y };
+  ui.view = 'galaxy';
+}
+
+function handleStarMapKey(state, name) {
+  const { game, ui } = state, gal = game.universe.world.galaxy;
+  const mv = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[name];
+  if (ui.view === 'sector') {
+    if (mv) { ui.secCur = { x: clamp(ui.secCur.x + mv[0], 0, gal.sectorGrid.w - 1), y: clamp(ui.secCur.y + mv[1], 0, gal.sectorGrid.h - 1) }; return; }
+    if (isEnter(name)) {
+      const sec = findSector(gal, ui.mapSector), sys = sec && sectorSystemAt(sec, ui.secCur.x, ui.secCur.y);
+      if (!sys || sectorState(game, sec.id) === 'unknown' || sectorState(game, sec.id) === 'detected') return log(game, 'No known system there.', S.byellow);
+      const info = jumpInfo(game, sys.id);
+      if (!info.ok) return log(game, `Cannot jump to ${sys.name}: ${info.reason}.`, S.bred);
+      state.confirm = { text: `Shift jump to ${sys.name}? Uses ${info.cost} Shift Fuel.`, onYes: () => {
+        if (jump(game, sys.id)) { ui.view = 'map'; ui.cursor = { x: game.ship.x, y: game.ship.y }; ui.sysSel = 0; }
+      } };
+      return;
+    }
+    if (name === '5') return openGalaxyMap(game, ui);
+  } else {
+    if (mv) { ui.galCur = { x: clamp(ui.galCur.x + mv[0], 0, gal.size.w - 1), y: clamp(ui.galCur.y + mv[1], 0, gal.size.h - 1) }; return; }
+    if (isEnter(name)) {
+      const sec = gal.sectors[ui.galCur.y * gal.size.w + ui.galCur.x], st = sectorState(game, sec.id);
+      if (st !== 'charted' && st !== 'explored') return log(game, `Sector ${sec.id} is not charted. Buy charts at a station, or jump there.`, S.byellow);
+      return openSectorMap(game, ui, sec.id);
+    }
+    if (name === '4') return openSectorMap(game, ui);
+  }
+  switch (name) {
+    case 'm': case '2': ui.view = 'map'; if (!ui.cursor) ui.cursor = { x: game.ship.x, y: game.ship.y }; return;
+    case '3': ui.view = 'system'; return;
+    case 'escape': case '1': ui.view = 'bridge'; return;
   }
 }
 

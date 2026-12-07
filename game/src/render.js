@@ -5,6 +5,7 @@ const { Screen } = require('./screen');
 const { helpLine, controlsLines } = require('./controls');
 const { drawHud, drawBridge, drawMap, drawLogAndHelp, drawGameOver } = require('./ui');
 const { drawSystem } = require('./systemview');
+const { drawSector, drawGalaxy } = require('./starmaps');
 const { MAIN_ITEMS, OPTIONS, continueTarget, mainItemEnabled } = require('./menus');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -78,7 +79,8 @@ function drawEntry(scr, state) {
     if (i > e.step) return;
     const cur = i === e.step;
     scr.put(x, 9 + i * 2, `${s.label}:`.padEnd(15), cur ? S.bcyan : S.gray);
-    scr.put(x + 15, 9 + i * 2, s.value + (cur ? '_' : ''), cur ? S.bold + S.bwhite : S.white);
+    const shown = s.choices ? (cur ? `< ${s.choices[s.value]} >` : s.choices[s.value]) : s.value + (cur ? '_' : '');
+    scr.put(x + 15, 9 + i * 2, shown, cur ? S.bold + S.bwhite : S.white);
   });
   drawFooter(scr, 'entry', e.msg ? { text: e.msg, style: S.byellow } : null);
 }
@@ -121,6 +123,8 @@ function drawGame(scr, state) {
   const top = 2, bottom = scr.h - 7;
   if (ui.view === 'map') drawMap(scr, game, ui, top, bottom);
   else if (ui.view === 'system') drawSystem(scr, game, ui, top, bottom);
+  else if (ui.view === 'sector') drawSector(scr, game, ui, top, bottom);
+  else if (ui.view === 'galaxy') drawGalaxy(scr, game, ui, top, bottom);
   else drawBridge(scr, game, ui, top, bottom);
   drawLogAndHelp(scr, state);
   if (game.over) drawGameOver(scr, state);

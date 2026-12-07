@@ -17,6 +17,7 @@ const RESOURCES = {
   exotic_gases: { name: 'Exotic gases', tier: 'special' },
   ancient_tech: { name: 'Ancient tech components', tier: 'rare' },
   rare_fuel: { name: 'Rare fuel materials', tier: 'rare' },
+  shift_gas: { name: 'Shift gas', tier: 'rare' }, // the only raw material a refinery turns into Shift Fuel
 };
 
 // Chance that a body of this class holds each resource (before sector modifiers).
@@ -26,7 +27,7 @@ const DEPOSIT_TABLE = {
   Oceanic: { organics: 0.8, water_ice: 0.4, bio_compounds: 0.3, basic_minerals: 0.3 },
   Ice: { water_ice: 0.9, common_gases: 0.4, exotic_minerals: 0.1 },
   Volcanic: { common_metals: 0.7, rare_metals: 0.3, radioactives: 0.3, exotic_minerals: 0.15 },
-  'Gas Giant': { common_gases: 0.9, exotic_gases: 0.5, rare_fuel: 0.1 },
+  'Gas Giant': { common_gases: 0.9, exotic_gases: 0.5, rare_fuel: 0.1, shift_gas: 0.15 },
   Toxic: { common_gases: 0.7, radioactives: 0.2, exotic_gases: 0.15 },
   Barren: { common_metals: 0.6, basic_minerals: 0.6, rare_metals: 0.1 },
   Habitable: { organics: 0.9, bio_compounds: 0.4, basic_minerals: 0.5, water_ice: 0.4 },
@@ -50,4 +51,4 @@ function rollDeposits(rnd, cls, profile = {}) {
 
 const depositText = (d) => `${RESOURCES[d.resource].name} (${d.abundance})`;
 
-module.exports = { rollDeposits, depositText };
+module.exports = { RESOURCES, rollDeposits, depositText };

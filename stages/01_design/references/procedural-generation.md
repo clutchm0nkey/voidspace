@@ -2,6 +2,30 @@
 
 ## How a universe's world is made (VS-003)
 
+**The galaxy** (`genGalaxy(seed, size)` in `src/galaxygen.js`, Part 2) comes first, in this order:
+1. **Density:** per sector, noise plus a pull towards the core, smoothed with its neighbours.
+2. **Classification:**
+   - Dead Zone where density is lowest.
+   - Frontier or Uncharted on the sparse rim.
+   - Otherwise weighted: Standard, Industrial, Mining, Agricultural, Nebula, Resource-Rich, rare Ancient Ruins.
+   - 30% get a secondary characteristic.
+   - Pirate-held sectors become Pirate Territory; a Military Alliance home becomes Military.
+3. **Factions:**
+   - 4–6 on 5 x 5 (6–8 on 10 x 10, 8–9 on 15 x 15). There is always a government and a pirate syndicate.
+   - Homes are at least 2 sectors apart.
+   - Territory grows by rounds of 4-neighbour flood fill up to a strength-based budget (about 75% of claimable sectors), so every territory is connected.
+   - 35% of border sectors are contested by a neighbour.
+4. **Start sector:** the most central sector held by a friendly lawful faction, made Standard, danger at most 1. The start system sits at C3.
+5. **Per sector:**
+   - danger;
+   - resource profile (primary multipliers times secondary);
+   - system skeletons, as many as class range and density give, at random free positions;
+   - an ownership state for each system (controlled, contested, neutral, unclaimed, abandoned, hostile).
+
+The sector's class shapes its systems through `systemOptions`: deposit profile, belt, nebula and odd-world chances, and maximum stations. These only move thresholds and never add random draws.
+
+**Lazy systems:** a skeleton becomes a full system the first time it is needed (`ensureSystem` in `world.js`), seeded by `systemSeed(galaxy seed, system id, 0)`, then stored forever. Because the seed depends only on the id, the result is the same whenever it happens (checked in the self-test). Stations are then outfitted from the owner and sector (`outfitStations`, seeded by the system id): price multiplier, refinery, materials for sale, faction-leaning stock, Shift Drives.
+
 `genWorld(seed)` in `src/world.js` builds the hierarchy **galaxy → sector → system**. In Part 1 that is a 1 x 1 galaxy with one sector and one system, the start. The result is stored in the save (`universe.world.galaxy`) and **never regenerated**; the flight grid is rebuilt from the stored data by `buildGrid(system)`.
 
 `genSystem(seed, id, name, opts)` in `src/systemgen.js` makes one star system as pure data, in this order:
@@ -17,7 +41,13 @@
 9. **Nebula patches** in about 15% of systems (random walks, drawn when the grid is built).
 10. **Designations last**, once orbit order is final: `Name A I`, `Name AB II`, `Name B I`, moons `Name A III a`, belts `Name Belt I`.
 
-**Start guarantees** (`startReady`): at least 2 stations, 4 surveyable bodies, an asteroid belt and a gas giant with exotic gases. `genWorld` re-rolls the start system (attempt 0, 1, 2…, capped at 500) until they hold.
+**Start guarantees** (`startReady` plus `outfitStations`):
+- at least 2 working stations;
+- 4 surveyable bodies, together worth at least 800cr of survey data;
+- an asteroid belt;
+- a gas giant with shift gas;
+- a refinery;
+- a Shift Drive Mk1 for sale. `genWorld` re-rolls the start system (attempt 0, 1, 2…, capped at 500) until they hold.
 
 **Seeds:** a system's seed mixes the universe seed, a hash of the system id and the attempt number (`systemSeed` in `world.js`).
 
@@ -26,7 +56,7 @@
 ## Rules
 
 - **Same seed and `SYSTEM_GEN_VERSION`, same system.** Use only the seeded `rnd`/`ri`/`pick`/`weighted` inside generation. `Math.random()` is allowed only to choose a new seed in `main()`.
-- **Any change to generation output bumps `SYSTEM_GEN_VERSION`.** Stored systems keep the version that made them, so old universes stay as they were.
+- **Any change to generation output bumps `SYSTEM_GEN_VERSION` (now 2) or `GALAXY_GEN_VERSION`.** Stored systems keep the version that made them, so old universes stay as they were.
 - **Order matters.** Adding a random call early changes every later result. Add steps at the end of their phase, and bump the version.
 - **Always cap retry loops.** Never `while (!placed)`.
 - **Guarantee playability, then prove it on 300 seeds.** `test/systemstest.js` sweeps 300 start systems and 300 free systems for every structural rule (parentage, numerals, zones, one object per cell, planets on their tracks, belt gaps passable).

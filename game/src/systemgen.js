@@ -7,7 +7,8 @@ const { CATALOG } = require('./catalog');
 const { MW, MH, ROMAN, inb, randomName } = require('./galaxy');
 const { rollDeposits } = require('./resources');
 
-const SYSTEM_GEN_VERSION = 1;
+// 2 = VS-003 Part 2: shift gas deposits, sector-driven options.
+const SYSTEM_GEN_VERSION = 2;
 const CX = MW >> 1, CY = MH >> 1;
 const MOON_LETTERS = 'abcdefgh';
 
@@ -73,7 +74,11 @@ function beltCell(belt, x, y, ignoreGaps = false) {
 }
 const onEllipse = (b, a) => [Math.round(b.cx + b.rx * Math.cos(a)), Math.round(b.cy + b.ry * Math.sin(a))];
 
+// opts: start (start-system rules), profile (deposit multipliers), and the sector's shaping
+// chances: belt, nebula, odd (artificial / exotic worlds), maxStations. Options only move
+// thresholds; they never add random draws, so a Standard system matches the defaults.
 function genSystem(seed, id, name, opts = {}) {
+  const beltChance = opts.belt ?? 0.14, nebulaChance = opts.nebula ?? 0.15, oddChance = opts.odd ?? 0.02;
   const rnd = mulberry32(seed >>> 0);
   const rf = (a, b) => a + rnd() * (b - a);
   const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
@@ -138,7 +143,7 @@ function genSystem(seed, id, name, opts = {}) {
   let belts = 0, lastBelt = -9;
   for (const b of sys.bands) {
     const r = rnd();
-    if (b.group === primary.id && b.index >= 1 && belts < 2 && b.index - lastBelt > 1 && r < 0.14) { b.content = 'belt'; belts++; lastBelt = b.index; }
+    if (b.group === primary.id && b.index >= 1 && belts < 2 && b.index - lastBelt > 1 && r < beltChance) { b.content = 'belt'; belts++; lastBelt = b.index; }
     else if (r < (b.group === primary.id ? 0.84 : 0.6)) b.content = 'planet';
   }
 
@@ -192,7 +197,7 @@ function genSystem(seed, id, name, opts = {}) {
     if (!pos) { b.content = 'empty'; continue; }
     const pool = ZONE_CLASSES[b.zone].filter(([c]) => c !== 'Gas Giant' || (b.index >= 2 && b.group === primary.id));
     let cls = weighted(pool);
-    if (rnd() < 0.02) cls = 'Artificial'; else if (rnd() < 0.02) cls = 'Exotic';
+    if (rnd() < oddChance) cls = 'Artificial'; else if (rnd() < oddChance) cls = 'Exotic';
     const planet = { id: `${id}/b${sys.bodies.length + 1}`, kind: 'planet', parentId: group.id, group: group.letters, band: b.index, designation: '', x: pos[0], y: pos[1] };
     describe(planet, cls, b.zone, b.au, group.lum, false);
     b.bodyId = planet.id;
@@ -212,8 +217,8 @@ function genSystem(seed, id, name, opts = {}) {
   }
 
   // 7. Stations orbit a planet or moon; failing that, a star group on an empty band.
-  const nStations = opts.start ? 2 : ri(0, 2);
-  const shopIds = Object.keys(CATALOG);
+  const nStations = opts.start ? 2 : ri(0, opts.maxStations ?? 2);
+  const shopIds = Object.keys(CATALOG).filter((k) => CATALOG[k].slot !== 'shift');
   const parents = sys.bodies.filter((bd) => bd.kind === 'planet').sort((a, b) => a.band - b.band);
   for (let s = 0; s < nStations; s++) {
     let placed = null;
@@ -239,7 +244,7 @@ function genSystem(seed, id, name, opts = {}) {
   if (opts.start && sys.stations.length) sys.start = sys.stations[0].id;
 
   // 8. Nebula patches (drawn when the grid is built).
-  if (rnd() < 0.15) for (let n = ri(1, 2); n > 0; n--) sys.nebulae.push({ x: ri(6, MW - 7), y: ri(4, MH - 5), size: ri(80, 200), seed: ri(1, 1e9) });
+  if (rnd() < nebulaChance) for (let n = ri(1, 2); n > 0; n--) sys.nebulae.push({ x: ri(6, MW - 7), y: ri(4, MH - 5), size: ri(80, 200), seed: ri(1, 1e9) });
 
   // 9. Formal designations, only now that the orbit order is final.
   for (const group of sys.groups) {
@@ -254,10 +259,13 @@ function genSystem(seed, id, name, opts = {}) {
 }
 
 // What the starting system must offer (checked by world.js, which retries until it holds).
+// START_SURVEY_VALUE keeps the 1200cr Shift Drive affordable from the start system alone:
+// 400cr start + about 320cr from the spare modules + at least 800cr of first surveys.
+const START_SURVEY_VALUE = 800;
 function startReady(sys) {
   const surveyable = sys.bodies.filter((b) => b.kind === 'planet' || b.kind === 'moon').length;
-  return sys.stations.length >= 2 && surveyable >= 4 && sys.bodies.some((b) => b.kind === 'belt') &&
-    sys.bodies.some((b) => b.class === 'Gas Giant' && b.deposits.some((d) => d.resource === 'exotic_gases'));
+  return sys.stations.length >= 2 && surveyable >= 4 && sys.bodies.reduce((a, b) => a + b.surveyValue, 0) >= START_SURVEY_VALUE && sys.bodies.some((b) => b.kind === 'belt') &&
+    sys.bodies.some((b) => b.class === 'Gas Giant' && b.deposits.some((d) => d.resource === 'shift_gas'));
 }
 
-module.exports = { SYSTEM_GEN_VERSION, genSystem, startReady, beltCell, polar };
+module.exports = { genSystem, startReady, beltCell, polar };

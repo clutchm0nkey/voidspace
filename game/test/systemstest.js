@@ -7,7 +7,7 @@ const { mulberry32 } = require('../src/util');
 const { shipStats } = require('../src/catalog');
 const { MW, MH, T, ROMAN, idx, inb } = require('../src/galaxy');
 const { genSystem, startReady, beltCell, polar } = require('../src/systemgen');
-const { genWorld, buildGrid } = require('../src/world');
+const { genWorld, buildGrid, findSystem } = require('../src/world');
 const { newGame, newCaptainGame, enterCell, bodyKnowledge } = require('../src/sim');
 const { serializeUniverse, saveUniverse, loadUniverse, listUniverses } = require('../src/saves');
 const { newState, enterGame } = require('../src/menus');
@@ -101,7 +101,7 @@ function selftestSystems(tmp) {
   const kinds = { 1: 0, 2: 0, 3: 0, 4: 0 };
   for (let seed = 1; seed <= SEEDS; seed++) {
     const world = genWorld(seed * 7919 + 13);
-    const start = world.sectors[0].systems[0];
+    const start = findSystem(world, world.start.systemId);
     const other = genSystem(seed * 104729 + 7, 'A1.X1', 'Probe', {});
     for (const sys of [start, other]) {
       const p = systemProblem(sys);
@@ -120,23 +120,25 @@ function selftestSystems(tmp) {
         if (!escapes(sys, true)) sealed++;
       }
     }
-    if (!startReady(start) || world.start.stationId !== start.start || !start.stations.length) startBroken++;
+    const drive = start.stations.some((s) => s.shop.some((it) => it.id === 'shift_drive' && it.level === 1));
+    if (!startReady(start) || world.start.stationId !== start.start || !start.stations.some((s) => s.refinery) || !drive ||
+      start.stations.some((s) => s.abandoned) || start.state !== 'controlled') startBroken++;
   }
   assert(!firstProblem, `${SEEDS * 2} systems: stars, ordered bands, parentage, numerals, zones and one object per cell` + (firstProblem ? `: ${firstProblem}` : ''));
   assert(kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0, `single, binary and trinary systems all occur (${JSON.stringify(kinds)})`);
   assert(closePairs > 0 && wide > 0, `close pairs have circumbinary AB planets (${closePairs}), wide companions have their own (${wide})`);
   assert(gapsOk && belts > 0 && sealed > 0, `every belt leaves a gap ships can route through (${belts} systems; ${sealed} sealed when the gaps are filled)`);
-  assert(!startBroken, `the starting system guarantees hold over ${SEEDS} seeds (2 stations, 4 surveyable bodies, a belt, an exotic-gas giant)`);
+  assert(!startBroken, `the starting system guarantees hold over ${SEEDS} seeds (2 working stations selling Shift Fuel, a Shift Drive Mk1 and a refinery, 4 surveyable bodies, a belt, a shift-gas giant, 800cr+ of surveys)`);
   assert(JSON.stringify(genWorld(4242)) === JSON.stringify(genWorld(4242)) && JSON.stringify(genSystem(99, 'A1.C3', 'Same')) === JSON.stringify(genSystem(99, 'A1.C3', 'Same')),
     'the same seed and generator version give an identical system');
 
   // --- world hierarchy, save format v2, designations stable through save/load and surveys
   const game = newGame(12345, 'Orbit Test', 'Vera');
   const gal = game.universe.world.galaxy;
-  assert(gal.sectors.length === 1 && gal.sectors[0].systems.length === 1 && game.systemId === gal.start.systemId && game.g.system === gal.sectors[0].systems[0],
-    'a new universe holds galaxy -> sector -> system, and the captain flies in the start system');
+  assert(gal.sectors.length === 25 && gal.sectors.every((s) => s.systems.length >= 1) && game.systemId === gal.start.systemId && game.g.system === findSystem(gal, gal.start.systemId),
+    'a new universe holds galaxy (5 x 5) -> sectors -> systems, and the captain flies in the start system');
   const data = serializeUniverse(game, '2026-12-07T12:00:00.000Z');
-  assert(data.version === 2 && data.universe.world.galaxy && data.captain.knowledge.systems[game.systemId], 'saves are format v2 with the world and the captain\'s knowledge');
+  assert(data.version === 3 && data.universe.world.galaxy && data.captain.knowledge.systems[game.systemId], 'saves are format v3 with the world and the captain\'s knowledge');
   const names = (gm) => gm.g.system.bodies.map((b) => b.id + '=' + b.designation).join('|');
   const before = names(game);
   const target = game.g.system.bodies.find((b) => b.kind === 'planet' && bodyKnowledge(game, b) === 'unknown');

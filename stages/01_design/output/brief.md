@@ -1,6 +1,6 @@
 # Brief: VS-003 Part 2 Galaxy, sectors, factions and Shift travel
 
-Task: VS-003-2    Branch: task/VS-003-2    Date: 2026-12-07    Type: feature (part 2 of 4)
+Task: VS-003-2    Branch: task/VS-003-2    Date: 2026-12-07    Type: feature (part 2 of 4)    Status: approved 2026-12-07
 Epic plan: `stages/01_design/output/VS-003-plan.md`. Spec: `external docs/TASK-VS-003.txt` (sections 2, 3, 5, 7, 8, 9, 10, 12).
 Spec requirements covered: 001–006, 010 (harvesting), 011, 012, 015 (galaxy and sector levels), 016–019, 020–023.
 
@@ -55,9 +55,9 @@ Galaxy map: the same grid, one cell per sector. Each cell has two characters: th
 Jumping takes a moment of universe time and is logged.
 
 **Getting a Shift Drive and fuel** in the start system:
-- A start-system station always sells a **Shift Drive Mk1**, priced so it takes a few survey runs and some selling (about 900cr; a new captain has 400cr plus two spare modules).
+- A start-system station always sells a **Shift Drive Mk1** for 1200cr (decision 4). A new captain has 400cr and two spare modules, so it takes several survey runs.
 - Every working station sells **Shift Fuel**.
-- The start system's gas giant with exotic gas can be **harvested** with the fuel scoop once surveyed.
+- The start system has a gas giant carrying **shift gas**, which can be harvested raw with the fuel scoop once surveyed, and a station **refinery** that turns it into Shift Fuel.
 
 ## Design details
 
@@ -75,7 +75,9 @@ Order (spec section 11):
 6. **System skeletons** per sector: position in the 5 x 5 grid, name, seed and **ownership state** (controlled, contested, neutral, unclaimed, abandoned, hostile). Their count comes from density and classification.
 7. **The start:** a Standard sector near the centre, owned by a friendly major faction, danger 0–1. Its start system is generated in full with Part 1's guarantees, plus:
    - a station selling Shift Fuel;
-   - a station with a Shift Drive Mk1 in stock.
+   - a station with a Shift Drive Mk1 in stock;
+   - a station refinery;
+   - a gas giant with a shift-gas deposit (this replaces Part 1's exotic-gas guarantee).
 
 **Lazy detail:** a system's orbits and bodies are generated the first time a captain enters it, or looks at its listing once it is explored. The result is then stored in the save forever, with the generator version (plan decision 6). Classification shapes the system only through options that do not change Part 1's random sequence: profile, nebula chance, belt chance, artificial/exotic chance. A Standard system with the same seed is identical to Part 1's.
 
@@ -101,16 +103,17 @@ Ownership is stored per sector, per system and per station. It can change later 
   | Fuel use (multiplier on distance) | 1.0 | 0.8 | 0.6 |
   | Power | 2 | 3 | 3 |
 
-  Base price 900cr. Upgrades work like any module.
+  Base price 1200cr (decision 4). Upgrades work like any module.
 - **Distance:** galaxy-wide grid position, (sector x · 5 + system x, sector y · 5 + system y), Euclidean. Cost = ⌈distance · fuel use⌉ Shift Fuel, minimum 1. Inter-sector jumps work the same way, just further.
 - **Shift Fuel tank:** `ship.shiftFuel`, capacity 8, separate from normal fuel. Shown on the HUD as `SF n/8`.
 - **The drive can be damaged:** an asteroid impact while hull is below 50% has a 10% chance to damage it. A hull repair at a station fixes it. A damaged or unpowered drive cannot jump, and the reason is shown.
-- **Three ways to get Shift Fuel** (FR-018):
-  1. **Buy** at stations: 30cr a unit. Higher in dangerous or hostile space; none at abandoned stations.
-  2. **Harvest:** hold within 2 cells of a gas giant that has an exotic-gas deposit and that you have surveyed, with the fuel scoop on. You gain `0.1 × scoop level` units a second. A purely time-based, free route.
-  3. **Refine (craft):** a station **refinery**, found in Industrial, Mining and Military sectors, makes 2 Shift Fuel from 3 *exotic gas* or 1 *rare fuel material*, plus a 10cr fee. Those materials are sold cheaply at markets in sectors rich in them, and later come from salvage (Part 3) and mining (VS-009).
-     - The ship gets a small **materials hold** (`ship.materials`, 20 units) for them.
-     - This is the single fixed recipe agreed for now (decision 3).
+- **Shift gas** (new resource `shift_gas`, tier rare) is the unique gas Shift Fuel is made from. It occurs as a deposit in some gas giants (about 15%) and is the only thing the refinery turns into fuel.
+- **Three ways to get Shift Fuel** (FR-018, decision 3):
+  1. **Buy** ready-made Shift Fuel at stations: 30cr a unit. Higher in dangerous or hostile space; none at abandoned stations.
+  2. **Harvest, then refine:** hold within 2 cells of a gas giant you have surveyed that has a shift-gas deposit, with the fuel scoop on. Raw **shift gas** collects in the materials hold at `0.1 x scoop level` units a second. Raw gas cannot be used by the drive: a station **refinery** turns 1 shift gas into 1 Shift Fuel for 5cr.
+  3. **Synthesise from rare gases:** the refinery also makes 1 shift gas from 3 **exotic gas** for 25cr, which is then refined as above. Exotic gas is harvested the same way from exotic-gas giants, or bought cheaply at markets in sectors rich in it.
+- The ship gets a **materials hold** (`ship.materials`, 20 units) for shift gas and exotic gas.
+- **Refineries:** at least one station in the start system, plus stations in Industrial, Mining and Military sectors.
 
 ### Factions in play (deliberately light; diplomacy is VS-004)
 - The station market's stock leans to the owner's character. Military means shields and reactors, Corporate means engines and nav, Scientific means sensors. Shift Drives are stocked by Government, Corporate and Military stations.
@@ -124,8 +127,8 @@ Ownership is stored per sector, per system and per station. It can change later 
 - The ship adds `shiftFuel`, `materials` and the `shift` slot.
 
 ### Balance impact
-- A new long-term credit sink (drive 900cr, fuel 30cr/unit) gives surveys a purpose beyond module upgrades.
-- Start-system surveys are worth about 500–900cr. Getting a drive should take one or two survey rounds plus selling a spare module.
+- A new long-term credit sink (drive 1200cr, fuel 30cr/unit) gives surveys a purpose beyond module upgrades.
+- Start-system surveys are worth about 500–900cr. Getting a drive should take several survey rounds plus selling a spare module.
 - Harvesting is free but slow. Refining is cheapest in the right sectors, which rewards geography (spec 7.2).
 
 ## Sections touched
@@ -159,8 +162,8 @@ Docs: architecture, procedural generation, balance, pathfinding (none expected),
 - [ ] Each refusal reason is reported: offline, damaged, out of range, not enough fuel, docked, flying, unknown destination.
 - [ ] A jump consumes the stated Shift Fuel. The ship arrives at the edge of the destination system, which is then generated, stored and explored. The ship can fly there normally and jump back.
 - [ ] A revisited system is identical (bodies, designations, station stock changes kept). Lazy generation produces the same system whenever it happens.
-- [ ] Shift Fuel can be bought, harvested at a surveyed exotic-gas giant, and refined from materials at a refinery.
-- [ ] The start system has a station selling Shift Fuel and a Shift Drive Mk1, for every seed over 300 seeds.
+- [ ] Shift Fuel can be bought. Raw shift gas can be harvested at a surveyed shift-gas giant and only becomes fuel at a refinery. Exotic gas can be synthesised into shift gas at a refinery, at a cost.
+- [ ] Over 300 seeds, the start system always has a station selling Shift Fuel, a Shift Drive Mk1 for 1200cr, a refinery and a shift-gas giant.
 - [ ] The same seed reproduces the same galaxy: sectors, factions, skeletons and lazily generated systems.
 - [ ] A new captain inherits the world (ownership, stored systems, wrecks) but none of the dead captain's knowledge.
 - [ ] Version-2 universes are removed at start-up (if question 1 is answered that way).
@@ -173,8 +176,10 @@ Docs: architecture, procedural generation, balance, pathfinding (none expected),
 - Mining beyond Shift Fuel harvesting (VS-009).
 - General crafting (VS-010).
 
-## Questions for Harvey
-1. **Part 1 universes:** they have a 1 x 1 galaxy and can't grow a galaxy around them cleanly, because system and body ids would change. Remove them automatically like last time (recommended), or keep them listed but not loadable?
-2. **Galaxy size at New Universe:** a third step choosing Small / Medium / Large, Small preselected. OK?
-3. **Shift Fuel paths:** buy (30cr), harvest at surveyed exotic-gas giants (free, slow), refine at sector refineries from cheap materials. OK, or should harvesting give raw gas that must be refined?
-4. **Shift Drive in the start system** for about 900cr: is that the right first milestone, or should it be harder (for example, only Mk1 in stock and priced 1200cr)?
+## Decisions (Harvey, 2026-12-07)
+1. Part 1 (version 2) universes are removed automatically.
+2. Galaxy size step at New Universe: yes, Small preselected.
+3. Shift Fuel is made from a unique **shift gas**. Harvested from space it is raw and must be refined. The refinery can also make it from rare gases (exotic gas) at a cost. Buying ready-made fuel at stations stays.
+4. Shift Drive Mk1 costs 1200cr.
+
+Also: adding `shift_gas` to the deposit table changes generation output, so `SYSTEM_GEN_VERSION` becomes 2.
