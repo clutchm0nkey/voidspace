@@ -183,8 +183,7 @@ function mapRoutes(game, ui) {
 
 function drawMap(scr, game, ui, top, bottom) {
   const { g, ship } = game, st = shipStats(ship);
-  // Side panel 34 wide: the 32-char anomaly legend line has to fit at 80 x 24.
-  const sideW = 34, vw = scr.w - sideW, vh = bottom - top + 1;
+  const sideW = 27, vw = scr.w - sideW, vh = bottom - top + 1;
   const cur = ui.cursor;
   const ox = clamp(cur.x - (vw >> 1), 0, Math.max(0, MW - vw));
   const oy = clamp(cur.y - (vh >> 1), 0, Math.max(0, MH - vh));
@@ -253,7 +252,7 @@ function drawMap(scr, game, ui, top, bottom) {
   line('@ship #stn *star :orbit', S.gray);
   line('o planet O giant c moon', S.gray);
   line('% asteroids ~ nebula', S.gray);
-  line('? anomaly  ! dangerous  x empty', S.gray);
+  line('? anom ! danger x empty', S.gray);
 }
 
 function drawGameOver(scr, state) {

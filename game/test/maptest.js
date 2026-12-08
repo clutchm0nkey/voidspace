@@ -14,9 +14,9 @@ const { systemRows } = require('../src/systemview');
 
 function assert(c, m) { if (!c) throw new Error(m); console.log('ok   ' + m); }
 
-// The System map viewport at 80 x 24: rows 2..17, 46 cells wide, origin follows the cursor
+// The System map viewport at 80 x 24: rows 2..17, 53 cells wide, origin follows the cursor
 // exactly as drawMap clamps it, so a cell can be found by its grid position.
-const TOP = 2, VW = 46, VH = 16;
+const TOP = 2, VW = 53, VH = 16;
 const cellOf = (a) => ({ row: TOP + a.y - clamp(a.y - (VH >> 1), 0, MH - VH), col: a.x - clamp(a.x - (VW >> 1), 0, MW - VW) });
 
 function selftestMaps(tmp) {
@@ -45,7 +45,7 @@ function selftestMaps(tmp) {
   st.ui.view = 'map'; st.ui.cursor = { x: a.x, y: a.y };
   p = plain();
   assert(glyphAt(a) === '?', 'a detected anomaly with danger <= 2 draws ? over its cell on the System map');
-  assert(p.includes('? anomaly  ! dangerous  x empty'), 'the map side-panel legend gains the anomaly line');
+  assert(p.includes('? anom ! danger x empty'), 'the map side-panel legend gains the anomaly line');
   assert(p.includes(a.name) && p.includes(`${a.category}, danger 1`) && p.includes(`Near ${near ? near.designation : 'open space'}`) &&
     p.split('\n').some((r) => r.endsWith('detected')),
     'the cursor panel shows the anomaly name, category, danger, the body it is near and its status');
