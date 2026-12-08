@@ -99,7 +99,7 @@ function emergencyTow(game) {
   const here = globalPos(gal, skeleton(gal, game.systemId));
   const others = gal.sectors.flatMap((s) => s.systems).filter((s) => s.id !== game.systemId)
     .map((s) => ({ s, d: Math.hypot(globalPos(gal, s).x - here.x, globalPos(gal, s).y - here.y) })).sort((a, b) => a.d - b.d);
-  const dest = others.find(({ s }) => ensureSystem(gal, s.id).stations.length);
+  const dest = others.find(({ s }) => ensureSystem(gal, s.id, game.universe.world.wrecks).stations.length);
   if (!dest) return log(game, 'No station answers the beacon.', S.bred);
   const fee = Math.min(ship.credits, 300);
   ship.credits -= fee;

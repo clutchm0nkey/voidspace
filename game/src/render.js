@@ -5,6 +5,7 @@ const { Screen } = require('./screen');
 const { helpLine, controlsLines } = require('./controls');
 const { logRows, drawHud, drawBridge, drawMap, drawLogAndHelp, drawGameOver } = require('./ui');
 const { drawSystem } = require('./systemview');
+const { drawEncounter } = require('./encounterview');
 const { drawSector, drawGalaxy } = require('./starmaps');
 const { MAIN_ITEMS, OPTIONS, continueTarget, mainItemEnabled } = require('./menus');
 
@@ -127,6 +128,7 @@ function drawGame(scr, state) {
   else if (ui.view === 'galaxy') drawGalaxy(scr, game, ui, top, bottom);
   else drawBridge(scr, game, ui, top, bottom);
   drawLogAndHelp(scr, state);
+  if (game.encounter) drawEncounter(scr, game);
   if (game.over) drawGameOver(scr, state);
   if (ui.options) drawOptions(scr, state);
 }

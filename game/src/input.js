@@ -7,6 +7,7 @@ const { captainOf, log, poiAt, addWaypoint, engage, allStop, dock, install, body
 const { refuel, repair, upgrade, marketRows } = require('./stations');
 const { jumpInfo, jump, emergencyTow } = require('./travel');
 const { findSector } = require('./world');
+const { startEncounter, choose, closeEncounter } = require('./anomalies');
 const { sectorSystemAt } = require('./starmaps');
 const { saveSettings, listUniverses, deleteUniverse } = require('./saves');
 const { controlsLines } = require('./controls');
@@ -148,6 +149,12 @@ function handleOptions(state, str, key) {
 function handleGameKey(state, str, key) {
   const { game, ui } = state, ship = game.ship;
   const name = key.name || str;
+  // An open encounter window takes every key: 1-4 choose, any key closes a finished one.
+  if (game.encounter) {
+    if (game.encounter.done) { closeEncounter(game); return; }
+    if (name >= '1' && name <= '4') choose(game, Number(name));
+    return;
+  }
   if (ui.options) return handleOptions(state, str, key);
   if (game.over) {
     if (isEnter(name)) return recruitCaptain(state, game.universe, `The ${captainOf(game).shipName} is lost. Who takes command next?`);
@@ -272,6 +279,7 @@ function handleGameKey(state, str, key) {
     case '5': openGalaxyMap(game, ui); return;
     case 'x': allStop(game); return;
     case 'b': emergencyTow(game); return;
+    case 'i': startEncounter(game); return;
   }
 }
 

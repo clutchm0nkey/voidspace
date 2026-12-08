@@ -3,21 +3,25 @@
 // Deposits are data in VS-003 Part 1; extraction comes later (VS-009).
 
 // tier: basic = found throughout the galaxy; special = regional; rare = uncommon, worth exploring for.
+// value = worth in cr (a station buys raw materials at floor(value / 2)); anomaly-only resources
+// (salvage, alien_artifacts) are never in DEPOSIT_TABLE, only found at anomalies.
 const RESOURCES = {
-  common_metals: { name: 'Common metals', tier: 'basic' },
-  basic_minerals: { name: 'Basic minerals', tier: 'basic' },
-  common_gases: { name: 'Common gases', tier: 'basic' },
-  organics: { name: 'Organic materials', tier: 'basic' },
-  water_ice: { name: 'Water ice', tier: 'basic' },
-  rare_metals: { name: 'Rare metals', tier: 'special' },
-  exotic_minerals: { name: 'Exotic minerals', tier: 'special' },
-  crystals: { name: 'Crystalline materials', tier: 'special' },
-  bio_compounds: { name: 'Biological compounds', tier: 'special' },
-  radioactives: { name: 'Radioactive materials', tier: 'special' },
-  exotic_gases: { name: 'Exotic gases', tier: 'special' },
-  ancient_tech: { name: 'Ancient tech components', tier: 'rare' },
-  rare_fuel: { name: 'Rare fuel materials', tier: 'rare' },
-  shift_gas: { name: 'Shift gas', tier: 'rare' }, // the only raw material a refinery turns into Shift Fuel
+  common_metals: { name: 'Common metals', tier: 'basic', value: 4 },
+  basic_minerals: { name: 'Basic minerals', tier: 'basic', value: 4 },
+  common_gases: { name: 'Common gases', tier: 'basic', value: 4 },
+  organics: { name: 'Organic materials', tier: 'basic', value: 4 },
+  water_ice: { name: 'Water ice', tier: 'basic', value: 4 },
+  rare_metals: { name: 'Rare metals', tier: 'special', value: 10 },
+  exotic_minerals: { name: 'Exotic minerals', tier: 'special', value: 10 },
+  crystals: { name: 'Crystalline materials', tier: 'special', value: 10 },
+  bio_compounds: { name: 'Biological compounds', tier: 'special', value: 10 },
+  radioactives: { name: 'Radioactive materials', tier: 'special', value: 10 },
+  exotic_gases: { name: 'Exotic gases', tier: 'special', value: 10 },
+  ancient_tech: { name: 'Ancient tech components', tier: 'rare', value: 30 },
+  rare_fuel: { name: 'Rare fuel materials', tier: 'rare', value: 30 },
+  shift_gas: { name: 'Shift gas', tier: 'rare', value: 16 }, // the only raw material a refinery turns into Shift Fuel
+  salvage: { name: 'Salvaged components', tier: 'special', value: 14 }, // anomaly-only
+  alien_artifacts: { name: 'Alien artifacts', tier: 'rare', value: 60 }, // anomaly-only
 };
 
 // Chance that a body of this class holds each resource (before sector modifiers).

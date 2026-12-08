@@ -2,7 +2,7 @@
 
 ## What it does today
 
-`node game/starship.js --selftest` runs `game/test/selftest.js` without a terminal, in four parts. The test file `require`s the modules in `game/src/` directly, so it can reach anything a module exports:
+`node game/starship.js --selftest` runs `game/test/selftest.js` without a terminal, in ten parts. The test file `require`s the modules in `game/src/` directly, so it can reach anything a module exports:
 
 **`selftestNavigation`** (seed 12345)
 1. Basic nav refuses an over-long leg; refit to a Tactical Navigator moves the old one to cargo.
@@ -31,6 +31,33 @@
 - Every jump refusal reason; a confirmed jump, arrival outside the orbits, flying there, jumping back to an unchanged system.
 - Shift Fuel bought, raw shift gas harvested then refined, shift gas synthesised from exotic gas; sector charts; drive damage and repair; rescue tow from a station-less system.
 - Ownership changes survive save/load; a new captain inherits the world, not the charts; version-2 universes removed.
+
+**`selftestAnomalies`** (`game/test/anomalytest.js`, VS-003 Part 3, generation and storage)
+- 100 seeds x 3 sectors: every anomaly has all its properties (unique id, name, one of the 9 categories, grid cell, real `nearId` or null, danger 0-5, faintness, uint32 seed, trap only on distress, reward, null status); no shared cells, none within 3 of a star; all 9 categories appear and follow the sector weights (Ancient Ruins vs Standard).
+- 300 seeds: the start system always holds a teaching anomaly (genuine distress or wreckage, danger ≤ 1, faintness ≤ 2, 100-250cr, no Shift Drive).
+- Determinism: the same seed gives identical anomalies including rewards; `genAnomalies` never mutates the system and `SYSTEM_GEN_VERSION` stays 2; a stored system with its anomalies deleted gets exactly what fresh generation gives.
+- Resource values; `salvage` and `alien_artifacts` exist and never appear in deposits.
+- Detection: a new captain knows nothing; a faint anomaly is detected inside `max(1, radius − faintness)` and not outside it; a distress beacon is detected on entering its system.
+- Wrecks: a death creates a Wreckage anomaly with the ship's modules, cargo as modules and half the credits; the next captain detects it; a Part 2 wreck without `anomalyId` becomes an anomaly on load.
+
+**`selftestEncounters`** (`game/test/encountertest.js`, Part 3, the engine)
+- `investigateInfo` refuses docked, flying, no anomaly, undetected, resolved; each of the 9 scripts plays to a resolved end (combat via its win result) and can be left unresolved; the same choices give the same results.
+- Checks: the shown chance equals `clamp(101 + skill − difficulty)`, a forced roll at the threshold passes and one below fails, the `scanned` flag lowers later checks by 15, the derelict's `live` flag makes S2 checks +20 harder, and 3000 unforced seeded checks match their shown chance.
+- Fights: enemy hits and attack, Fight removes a hit, the kill loots and resolves, Divert raises absorb once (cap 0.9), a successful evade halves one attack, Escape ends without loot, a lost fight calls `captainLost` with the anomaly named; death mid-result ends the captain without looting or resolving.
+- Loot: exactly the stored reward, modules to cargo, charts nearby, Shift Fuel and materials capped with a "lost for lack of room" line, half keeps modules 0, 2, 4..., resolved for every captain; a 100-seed sweep finds a Shift Drive in an alien/derelict/historical anomaly, loots it and installs it in the SHIFT slot.
+
+**`selftestEncounterKeys`** (`game/test/encountertest2.js`, Part 3, window and keys via `handleKey`)
+- I on the bridge opens the window on a real start-system anomaly; the window fits 80 x 24 (and a larger terminal), has bordered rows, no null/undefined, the name, danger, turn, hull bar, wrapped text and chances; only 1-4 act and time does not advance while open; any key closes a finished one; the distress script resolves by keys, lists its reward, and the autosave waits for the window and fires as soon as it closes.
+
+**`selftestMaps`** (`game/test/maptest.js`, Part 3)
+- Undetected anomalies are absent from the System map, cursor panel and listing; detected ones draw `?` (danger ≤ 2) or `!` (danger ≥ 3), resolved ones `x`; the cursor panel describes the anomaly and who resolved it; the legend line `? anom ! danger x empty`; the System listing ANOMALIES section with Enter to the map; the Sector map known/resolved line.
+
+**`selftestSaves`** (`game/test/savetest.js`, Part 3)
+- Anomaly knowledge, the resolved stamp and station `demand`/`demandAt` survive save and load; a save made while an encounter is open does not store `game.encounter`.
+- A Part 2 save (v3, no `knowledge.anomalies`, systems without anomalies) loads with `{}`, regains exactly the anomalies fresh generation gives, converts a wreck without `anomalyId`, detects beacons on `reveal` and plays for a few seconds without error.
+
+**`selftestMarket`** (`game/test/markettest.js`, Part 3)
+- A station buys at most 6 whole units at `floor(value / 2)` regardless of `priceMult`; demand recovers 1 per 120 units of universe time and never exceeds 6; fractional units are not sold; the market row format; materials with no whole unit get no row; abandoned stations do not buy; a sweep of 40 galaxies finds no station selling a material below its resource value (the exotic gas price fix).
 
 Set `VS_TRACE=1` to print the stack trace of a failure.
 

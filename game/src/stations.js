@@ -9,6 +9,7 @@ const { findSector } = require('./world');
 const { log, chartSector } = require('./sim');
 
 const SHIFT_FUEL_PRICE = 30, REFINE_FEE = 5, SYNTH_FEE = 25, SYNTH_INPUT = 3, CHARTS_PRICE = 100, CHARTS_RANGE = 2, DRIVE_REPAIR = 100;
+const SELL_MAX = 6, SELL_RECOVER = 120; // a station buys at most 6 of a material, recovering 1 unit per 120 of universe time
 
 const price = (stn, base) => Math.round(base * (stn.priceMult || 1) * (stn.abandoned ? 2 : 1));
 const held = (ship) => Object.values(ship.materials).reduce((a, b) => a + b, 0);
@@ -129,6 +130,31 @@ function buyMaterial(game, id) {
   log(game, `Bought 1 ${RESOURCES[id].name.toLowerCase()} for ${cost}cr.`, S.bgreen);
 }
 
+// How much of a material the station will buy now: demand recovers 1 unit per SELL_RECOVER time, capped at SELL_MAX.
+function demandFor(stn, id, time) {
+  const base = stn.demand && stn.demand[id] !== undefined ? stn.demand[id] : SELL_MAX;
+  const at = (stn.demandAt && stn.demandAt[id]) || 0;
+  return Math.min(SELL_MAX, base + Math.floor((time - at) / SELL_RECOVER));
+}
+
+// Sell raw materials at floor(value / 2) cr a unit (never the station price), up to what it buys now.
+function sellMaterial(game, id) {
+  const { ship } = game, stn = working(game, 'Trading');
+  if (!stn) return;
+  const each = Math.floor(RESOURCES[id].value / 2);
+  const want = demandFor(stn, id, game.universe.time);
+  if (want <= 0) return log(game, `${stn.name} is not buying ${RESOURCES[id].name} right now.`, S.byellow);
+  const n = Math.min(units(ship, id), want);
+  if (n <= 0) return log(game, `No ${RESOURCES[id].name.toLowerCase()} in the hold.`, S.byellow);
+  ship.materials[id] -= n; // fractional remainders stay in the hold
+  ship.credits += n * each;
+  if (!stn.demand) stn.demand = {};
+  if (!stn.demandAt) stn.demandAt = {};
+  stn.demand[id] = want - n;
+  stn.demandAt[id] = game.universe.time;
+  log(game, `Sold ${n} ${RESOURCES[id].name.toLowerCase()} for ${n * each}cr.`, S.bgreen);
+}
+
 // Charts of every sector within CHARTS_RANGE of the station's sector.
 function buyCharts(game) {
   const { ship } = game, stn = working(game, 'Charts');
@@ -156,9 +182,14 @@ function marketRows(game) {
       row(`SYNTH ${SYNTH_INPUT} exotic gas -> shift gas ${price(stn, SYNTH_FEE)}cr`, () => synthesise(game), S.byellow);
     }
     row(`BUY  Sector charts (range ${CHARTS_RANGE}) ${price(stn, CHARTS_PRICE)}cr`, () => buyCharts(game), S.bcyan);
+    for (const mid of Object.keys(ship.materials)) {
+      const whole = units(ship, mid);
+      if (whole < 1) continue;
+      row(`SELL ${RESOURCES[mid].name} x${whole} (buys ${demandFor(stn, mid, game.universe.time)}) ${Math.floor(RESOURCES[mid].value / 2)}cr each`, () => sellMaterial(game, mid), S.gray);
+    }
     ship.cargo.forEach((c, i) => row(`SELL ${CATALOG[c.id].name} Mk${c.level} ${Math.round(buyPrice(c) * 0.4)}cr`, () => sell(game, i), S.gray));
   }
   return rows;
 }
 
-module.exports = { refuel, repair, upgrade, buy, sell, buyShiftFuel, refine, synthesise, buyCharts, marketRows, price };
+module.exports = { refuel, repair, upgrade, buy, sell, buyShiftFuel, refine, synthesise, sellMaterial, buyCharts, marketRows, price };

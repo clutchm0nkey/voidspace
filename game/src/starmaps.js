@@ -7,6 +7,7 @@ const { RESOURCES } = require('./resources');
 const { findSector, findFaction } = require('./world');
 const { sectorState, systemState } = require('./sim');
 const { jumpInfo } = require('./travel');
+const { anomalyCounts } = require('./anomalies');
 
 const COLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const STATE_MARK = { contested: '=', unclaimed: '-', neutral: 'n', abandoned: 'x' };
@@ -67,6 +68,8 @@ function drawSector(scr, game, ui, top, bottom) {
   if (sys.generated && (st === 'explored' || st === 'surveyed')) {
     line(`${sys.stars.length} star(s): ${sys.stars.map((s) => s.type).join(' ')}`);
     line(`${sys.bodies.length} bodies, ${sys.stations.length} station(s)`);
+    const ac = anomalyCounts(game, sys);
+    line(`Anomalies: ${ac.known} known, ${ac.resolved} resolved`, S.gray);
   } else line('Stars unknown until visited', S.gray);
   line(ownerText(gal, sys), sys.state === 'hostile' ? S.bred : S.white);
   line(`Knowledge: ${st}`, S.gray);

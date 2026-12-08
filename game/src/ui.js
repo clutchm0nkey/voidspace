@@ -8,6 +8,7 @@ const { captainOf, poiAt } = require('./sim');
 const { marketRows, price } = require('./stations');
 const { helpLine } = require('./controls');
 const { targetLines } = require('./systemview');
+const { anomalyAt, knownAnomalies } = require('./anomalies');
 
 function newUI() {
   // options: the in-game options menu ({ sel }) while it is open; the game is paused meanwhile.
@@ -194,6 +195,9 @@ function drawMap(scr, game, ui, top, bottom) {
   if (ship.course) for (const [x, y] of ship.course.route) overlay.set(idx(x, y), ['+', S.green]);
   ship.plan.forEach((p, i) => overlay.set(idx(p.x, p.y), [String(i + 1), S.bold + S.byellow]));
   if (ship.course) ship.course.waypoints.forEach((p, i) => overlay.set(idx(p.x, p.y), [String(i + 1), S.bold + S.bgreen]));
+  // Detected anomalies get a glyph over their cell; undetected ones are never drawn.
+  const anom = new Map();
+  for (const a of knownAnomalies(game)) anom.set(idx(a.x, a.y), a.resolved ? ['x', S.gray] : a.danger >= 3 ? ['!', S.bred] : ['?', S.byellow]);
 
   for (let vy = 0; vy < vh; vy++) for (let vx = 0; vx < vw; vx++) {
     const mx = ox + vx, my = oy + vy;
@@ -204,6 +208,7 @@ function drawMap(scr, game, ui, top, bottom) {
       if (g.known[i]) { const p = g.pois.get(i); ch = (p && p.ch) || TILE[t].ch; sty = (p && p.st) || TILE[t].st; }
       if (overlay.has(i) && (open || !g.known[i])) [ch, sty] = overlay.get(i);
       if (!open && overlay.has(i) && /\d/.test(overlay.get(i)[0])) [ch, sty] = overlay.get(i);
+      if (anom.has(i)) [ch, sty] = anom.get(i);
       if (mx === ship.x && my === ship.y) { ch = '@'; sty = S.bold + S.bcyan; }
     } else { ch = ' '; }
     if (mx === cur.x && my === cur.y) sty = S.inv + (sty || S.white);
@@ -217,7 +222,10 @@ function drawMap(scr, game, ui, top, bottom) {
   const line = (t, s = S.white) => { if (y <= bottom) scr.put(sx, y++, fit(t, sw), s); };
   const ci = idx(cur.x, cur.y), p = g.pois.get(ci);
   line(`CURSOR ${cur.x},${cur.y}`, S.bold + S.bwhite);
-  const target = p && g.known[ci] && (p.body ? { kind: 'body', obj: p.body } : p.star ? { kind: 'star', obj: p.star } : { kind: 'station', obj: p });
+  // A detected anomaly under the cursor describes itself; otherwise the POI or the tile does.
+  const a0 = anomalyAt(game, cur.x, cur.y);
+  const target = a0 && game.knowledge.anomalies && game.knowledge.anomalies[a0.id] ? { kind: 'anomaly', obj: a0 }
+    : p && g.known[ci] && (p.body ? { kind: 'body', obj: p.body } : p.star ? { kind: 'star', obj: p.star } : { kind: 'station', obj: p });
   if (target) targetLines(game, target, false).slice(0, 4).forEach(([t, s]) => line(t, s));
   else line(g.known[ci] ? TILE[g.tiles[ci]].name : 'Uncharted', g.known[ci] ? TILE[g.tiles[ci]].st || S.white : S.gray);
   const leg = Math.hypot(cur.x - last.x, cur.y - last.y);
@@ -240,10 +248,11 @@ function drawMap(scr, game, ui, top, bottom) {
     line('ACTIVE COURSE', S.bold + S.bgreen);
     line(`${est.cells} cells, ${est.time.toFixed(0)}s left`, S.green);
   }
-  y = Math.max(y, bottom - 2);
+  y = Math.max(y, bottom - 3);
   line('@ship #stn *star :orbit', S.gray);
   line('o planet O giant c moon', S.gray);
   line('% asteroids ~ nebula', S.gray);
+  line('? anom ! danger x empty', S.gray);
 }
 
 function drawGameOver(scr, state) {
@@ -272,6 +281,7 @@ function helpContext(state) {
   const { game, ui } = state;
   if (ui.options) return 'options';
   if (game.over) return 'over';
+  if (game.encounter) return game.encounter.done ? 'encounterdone' : 'encounter';
   if (ui.view === 'map') return 'map';
   if (ui.view === 'system') return 'system';
   if (ui.view === 'sector') return 'sector';

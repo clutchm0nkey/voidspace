@@ -75,6 +75,7 @@ function serializeUniverse(game, savedAt) {
         systems: Object.fromEntries(Object.entries(game.knowledge.systems).map(([id, k]) => [id, k.charts
           ? { state: k.state, orbits: k.orbits, charts: Buffer.from(k.charts.buffer, k.charts.byteOffset, k.charts.byteLength).toString('base64') }
           : { state: k.state }])),
+        anomalies: { ...game.knowledge.anomalies }, // Part 3: a Part 2 save has none, and loads with {}
       },
       ship: { ...ship, docked: ship.docked ? ship.docked.id : null },
     } : null,
@@ -117,7 +118,8 @@ function gameFromSave(data, folder) {
   }
   const game = { seed: universe.seed, universe, captainId: c.id, systemId: null, g: null, ship: null, log: c.log || [],
     time: c.time || 0, over: false, flags: {}, pending: {},
-    knowledge: { sectors: { ...c.knowledge.sectors }, systems, surveyed: c.knowledge.surveyed.slice() } };
+    knowledge: { sectors: { ...c.knowledge.sectors }, systems, surveyed: c.knowledge.surveyed.slice(),
+      anomalies: { ...(c.knowledge.anomalies || {}) } } }; // Part 2 saves lack knowledge.anomalies
   const g = enterSystem(game, c.systemId);
   const ship = JSON.parse(JSON.stringify(c.ship));
   ship.docked = ship.docked ? g.stations.find((s) => s.id === ship.docked) || null : null;

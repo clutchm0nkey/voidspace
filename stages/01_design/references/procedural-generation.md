@@ -53,10 +53,23 @@ The sector's class shapes its systems through `systemOptions`: deposit profile, 
 
 **Names from syllables:** 2–3 entries of `SYL` in `galaxy.js`, capitalised.
 
+## Anomaly generation (VS-003 Part 3)
+
+Anomalies are generated separately from the system (`genAnomalies(system, sector, galaxySeed, isStart)` in `src/anomalygen.js`), from their own RNG stream `systemSeed(galaxySeed, system.id, 7)` — stream 0 belongs to `genSystem`, so anomalies never change a system's output. `genSystem` and `SYSTEM_GEN_VERSION` (2) are untouched; the anomaly generator has its own `ANOMALY_GEN_VERSION` (1), stored on the system as `anomalyGen`.
+
+1. **Count** (one seeded roll): 0: 25%, 1: 40%, 2: 25%, 3: 10%. +1 in Ancient Ruins, Dead Zone, Uncharted and Pirate Territory sectors, maximum 4.
+2. **Category:** weight 1 for each of the 9 categories (`CATEGORIES`), x3 if the sector's classification is one of the category's bonus classes, x3 again for a matching secondary (x9 when both). Danger = sector danger + category offset + a seeded −1..+1, clamped to 0–5. Distress beacons are traps with 30% chance (60% in Pirate Territory).
+3. **Placement:** 2–4 cells from a random body (planets, moons and belts; `nearId` that body), or with 25% chance an empty orbit-track cell (`nearId: null`). The cell must be inside the grid, free of stars, planets, moons, stations and other anomalies, and clear of stars by 3 cells. Up to 20 tries, then the anomaly is skipped.
+4. **Rewards**, rolled at generation and fixed per universe: a budget of `60 + 90 x danger` cr. The category's components come first — materials count at their sell price `floor(value / 2)`, modules at `buyPrice x 0.4`, data and Shift Fuel at 1:1 (30cr a unit), charts at 100cr — and the rest becomes credits. Combat anomalies in an unlawful system (no owner, or state `hostile`) get x1.5 credits. Random module rewards never include a Shift Drive.
+5. **Shift Drive rule:** alien, derelict and historical anomalies of danger 2+ hold a Shift Drive with 8% chance (Mk1, Mk2 at danger 4+), never in the start system. The drive is added **on top of** the budget.
+6. **Start system:** always at least one teaching anomaly — a genuine distress beacon or a wreckage, danger ≤ 1, faintness ≤ 2, worth 100–250cr, no Shift Drive — generated first and counting toward the total. Its placement is retried, so the start system always has one.
+7. **Wreck anomalies:** a dead captain's wreck becomes a Wreckage anomaly (`wreckAnomaly`) with the ship's modules and its cargo as modules, and half its credits. Its seed derives from the system seed (`systemSeed(system.seed, id, 0)`), so it is stable. Wrecks stored without an `anomalyId` (Part 2 saves) are converted the first time their system loads.
+8. **Backfill:** `ensureSystem` gives a stored system without `anomalies` exactly what fresh generation gives, from the same seed.
+
 ## Rules
 
 - **Same seed and `SYSTEM_GEN_VERSION`, same system.** Use only the seeded `rnd`/`ri`/`pick`/`weighted` inside generation. `Math.random()` is allowed only to choose a new seed in `main()`.
-- **Any change to generation output bumps `SYSTEM_GEN_VERSION` (now 2) or `GALAXY_GEN_VERSION`.** Stored systems keep the version that made them, so old universes stay as they were.
+- **Any change to generation output bumps `SYSTEM_GEN_VERSION` (now 2), `GALAXY_GEN_VERSION`, or — for anomalies only — `ANOMALY_GEN_VERSION` (now 1).** Anomaly changes never bump `SYSTEM_GEN_VERSION`; systems are never regenerated to change anomalies. Stored systems keep the version that made them, so old universes stay as they were.
 - **Order matters.** Adding a random call early changes every later result. Add steps at the end of their phase, and bump the version.
 - **Always cap retry loops.** Never `while (!placed)`.
 - **Guarantee playability, then prove it on 300 seeds.** `test/systemstest.js` sweeps 300 start systems and 300 free systems for every structural rule (parentage, numerals, zones, one object per cell, planets on their tracks, belt gaps passable).

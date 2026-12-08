@@ -7,6 +7,7 @@ const { SLOTS, SLOT_LABEL, MATERIALS_HOLD, CATALOG, mod, shipStats } = require('
 const { T, inb, idx, randomName, SHIP_PREFIX, nearStar } = require('./galaxy');
 const { genWorld, ensureSystem, findSector, buildGrid, baseCharts } = require('./world');
 const { astar, planRoute, routeEstimate } = require('./pathing');
+const { wreckAnomaly, detectAnomalies } = require('./anomalygen');
 
 // A universe is a generated world (galaxy -> sectors -> systems) plus everything that has
 // happened in it. It outlives its captains. Stations in game.g are the stored world objects,
@@ -45,7 +46,7 @@ function systemState(game, sys) {
 // The flight grid of one system (generated now if nobody has been there), with this
 // captain's charts of it (stars, stations and orbits are charted on the first visit).
 function enterSystem(game, systemId) {
-  const sys = ensureSystem(game.universe.world.galaxy, systemId);
+  const sys = ensureSystem(game.universe.world.galaxy, systemId, game.universe.world.wrecks); // wrecks: Part 2 saves convert on load
   const g = buildGrid(sys);
   exploreSector(game, systemId.split('.')[0]);
   const k = game.knowledge.systems[systemId];
@@ -53,6 +54,7 @@ function enterSystem(game, systemId) {
   g.known = k.charts;
   game.systemId = systemId;
   game.g = g;
+  detectIn(game, (sys.anomalies || []).filter((a) => a.category === 'distress'));
   return g;
 }
 
@@ -81,7 +83,7 @@ function newCaptainGame(universe, captainName) {
   universe.registry.push({ id, name: captainName, shipName, startedAt: universe.time, endedAt: null, status: 'active',
     death: null, final: null, record: {} });
   const game = { seed: universe.seed, universe, captainId: id, systemId: null, g: null, ship: null, log: [], time: 0,
-    over: false, flags: {}, pending: {}, knowledge: { sectors: {}, systems: {}, surveyed: [] } };
+    over: false, flags: {}, pending: {}, knowledge: { sectors: {}, systems: {}, surveyed: [], anomalies: {} } };
   const g = enterSystem(game, universe.world.galaxy.start.systemId);
   const ship = {
     x: g.start.x, y: g.start.y, hull: 100, maxHull: 100, fuel: 70, credits: 400, surveys: 0, surveyValue: 0,
@@ -120,9 +122,13 @@ function captainLost(game, cause) {
   ship.course = null;
   Object.assign(cap, { status: 'dead', endedAt: universe.time, death: { cause, x: ship.x, y: ship.y, near },
     final: { credits: ship.credits, surveys: ship.surveys } });
-  universe.world.wrecks.push({ systemId: game.systemId, x: ship.x, y: ship.y, captainId: cap.id, captainName: cap.name, shipName: cap.shipName,
+  const wreck = { systemId: game.systemId, x: ship.x, y: ship.y, captainId: cap.id, captainName: cap.name, shipName: cap.shipName,
     time: universe.time, modules: SLOTS.map((s) => ship.slots[s]).filter(Boolean).map((m) => ({ ...m })),
-    cargo: ship.cargo.map((m) => ({ ...m })), credits: ship.credits, salvaged: false });
+    cargo: ship.cargo.map((m) => ({ ...m })), credits: ship.credits, salvaged: false };
+  universe.world.wrecks.push(wreck);
+  const sys = game.g.system, wa = wreckAnomaly(sys, wreck, sys.anomalies.length + 1);
+  wreck.anomalyId = wa.id;
+  sys.anomalies.push(wa);
   history(universe, 'lost', `The ${cap.shipName} was destroyed near ${near} (${cause}). Capt. ${cap.name} was lost.`, cap.id);
   game.pending.deathSave = true;
   log(game, 'Hull breach. The ship is lost.', S.bred);
@@ -141,6 +147,21 @@ function reveal(game) {
     if (dx * dx + dy * dy > r * r + 1) continue;
     const x = ship.x + dx, y = ship.y + dy;
     if (inb(x, y)) g.known[idx(x, y)] = 1;
+  }
+  detectIn(game, detectAnomalies(g.system, ship.x, ship.y, r, game.knowledge.anomalies));
+}
+
+// Sensors: newly detected anomalies enter this captain's knowledge, with a log line each.
+// saves.js defaults knowledge.anomalies to {} on load, so the guard below only covers direct
+// construction; a loaded Part 2 captain detects its system's distress beacons on load.
+function detectIn(game, list) {
+  const known = game.knowledge.anomalies;
+  if (!known) return;
+  for (const a of list) {
+    if (known[a.id]) continue;
+    known[a.id] = 'detected';
+    const body = a.nearId ? game.g.bodies.get(a.nearId) : null;
+    log(game, body ? `Sensors: anomaly detected near ${body.designation} - ${a.name}.` : `Sensors: anomaly detected in open space - ${a.name}.`, S.bcyan);
   }
 }
 
@@ -283,7 +304,7 @@ function rerouteIfHazard(game) {
 }
 
 function update(game, dt) {
-  if (game.over) return;
+  if (game.over || game.encounter) return;
   game.time += dt;
   game.universe.time += dt;
   const { g, ship } = game, st = shipStats(ship);
@@ -356,4 +377,4 @@ function install(game, slot, cargoIdx) {
 }
 
 module.exports = { enterSystem, bodyKnowledge, survey, sectorState, systemState, chartSector, newCaptainGame, newGame, captainOf,
-  nearestPlace, captainLost, log, reveal, poiAt, addWaypoint, engage, allStop, dock, enterCell, update, install };
+  nearestPlace, captainLost, log, history, reveal, poiAt, addWaypoint, engage, allStop, dock, enterCell, update, install };

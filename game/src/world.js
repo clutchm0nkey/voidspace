@@ -5,9 +5,11 @@
 // from their sector and owner when their system is generated.
 const { mulberry32, S } = require('./util');
 const { CATALOG } = require('./catalog');
+const { RESOURCES } = require('./resources');
 const { MW, MH, T, inb, idx } = require('./galaxy');
 const { genSystem, startReady, beltCell } = require('./systemgen');
 const { SECTOR_CLASSES, hashStr, systemSeed, systemOptions, genGalaxy } = require('./galaxygen');
+const { genAnomalies, wreckAnomaly, ANOMALY_GEN_VERSION } = require('./anomalygen');
 
 const findSector = (galaxy, id) => galaxy.sectors.find((s) => s.id === id.split('.')[0]) || null;
 const findFaction = (galaxy, id) => galaxy.factions.find((f) => f.id === id) || null;
@@ -32,8 +34,9 @@ function outfitStations(galaxy, sec, sys, isStart) {
     stn.refinery = !abandoned && (isStart ? i === 0 : rnd() < refineryChance);
     stn.materials = {};
     if (abandoned) { stn.shop = []; return; }
-    if ((sec.profile.exotic_gases || 1) >= 1.5) stn.materials.exotic_gases = 6;
+    if ((sec.profile.exotic_gases || 1) >= 1.5) stn.materials.exotic_gases = 10;
     else if (rnd() < 0.2) stn.materials.exotic_gases = 10;
+    for (const mid of Object.keys(stn.materials)) stn.materials[mid] = Math.max(stn.materials[mid], RESOURCES[mid].value); // a station never sells a material below its resource value
     if (owner) {
       const lean = Object.keys(CATALOG).filter((k) => owner.lean.includes(CATALOG[k].slot));
       stn.shop.push({ id: lean[ri(0, lean.length - 1)], level: ri(1, 2) });
@@ -59,15 +62,32 @@ function genWorld(seed, size) {
   return galaxy;
 }
 
-// The stored system, generated now if nobody has needed it before.
-function ensureSystem(galaxy, id) {
+// The stored system, generated now if nobody has needed it before. Systems stored before
+// VS-003 Part 3 (or the start system from genWorld) gain their anomalies on first use, exactly
+// as a fresh generation would; this system's unconverted wrecks become Wreckage anomalies.
+function ensureSystem(galaxy, id, wrecks) {
   const sec = findSector(galaxy, id), skel = sec && sec.systems.find((s) => s.id === id);
   if (!skel) return null;
   if (!skel.generated) {
     Object.assign(skel, genSystem(skel.seed, skel.id, skel.name, systemOptions(sec)), { seed: skel.seed, generated: true });
     outfitStations(galaxy, sec, skel, false);
   }
+  if (!skel.anomalies) {
+    skel.anomalies = genAnomalies(skel, sec, galaxy.seed, skel.id === galaxy.start.systemId);
+    skel.anomalyGen = ANOMALY_GEN_VERSION;
+  }
+  convertWrecks(skel, wrecks);
   return skel;
+}
+
+// A wreck without an anomalyId (saved before Part 3) becomes a Wreckage anomaly of its system.
+function convertWrecks(sys, wrecks) {
+  if (!wrecks) return;
+  for (const w of wrecks) if (w.systemId === sys.id && !w.anomalyId) {
+    const a = wreckAnomaly(sys, w, sys.anomalies.length + 1);
+    w.anomalyId = a.id;
+    sys.anomalies.push(a);
+  }
 }
 
 function findSystem(galaxy, id) {
