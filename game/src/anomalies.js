@@ -238,7 +238,8 @@ function encounterView(game) {
   });
   return { title: a.name.toUpperCase(), danger: a.danger, turn: enc.turn,
     hull: game.ship.hull, maxHull: game.ship.maxHull,
-    text: sceneOf(game, enc).text.replace(/\{name\}/g, a.name), lines: enc.lines, choices, done: enc.done };
+    text: sceneOf(game, enc).text.replace(/\{name\}/g, a.name), lines: enc.lines, choices,
+    done: enc.done, outcome: enc.outcome };
 }
 
 // Clear a finished (or abandoned) encounter; step 4 calls this on any key once it is done.

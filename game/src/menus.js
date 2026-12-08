@@ -50,7 +50,8 @@ function processPending(state) {
   if (state.screen !== 'game' || !state.game) return;
   const p = state.game.pending;
   if (p.deathSave) { p.deathSave = false; p.dockSave = false; doSave(state, null); }
-  if (p.dockSave) { p.dockSave = false; if (state.settings.autosaveOnDock) doSave(state, 'Autosaved.'); }
+  // No autosave while the encounter window is open: it saves as soon as the window closes.
+  if (p.dockSave && !state.game.encounter) { p.dockSave = false; if (state.settings.autosaveOnDock) doSave(state, 'Autosaved.'); }
 }
 
 const paused = (state) => !!(state.ui.options || state.confirm || state.entry || state.controls);

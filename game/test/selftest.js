@@ -20,6 +20,7 @@ const { selftestSystems } = require('./systemstest');
 const { selftestGalaxy } = require('./galaxytest');
 const { selftestAnomalies } = require('./anomalytest');
 const { selftestEncounters } = require('./encountertest');
+const { selftestEncounterKeys } = require('./encountertest2');
 
 // Headless check. Everything that touches disk uses a temp folder.
 function selftest() {
@@ -43,6 +44,7 @@ function selftest() {
     selftestGalaxy(tmp);
     selftestAnomalies(tmp);
     selftestEncounters(tmp);
+    selftestEncounterKeys(tmp);
     assert(snapshot(defaultDataDir()) === realBefore, 'self-test did not touch the real save folder');
     ok = true;
   } catch (e) {
@@ -389,7 +391,7 @@ function selftestShell(tmp) {
   for (const [label, text, must] of screens) {
     assert(text.includes(must) && text.split('\n').length === 24 && text.split('\n').every((l) => l.length <= 80), `${label} renders at 80x24`);
   }
-  const long = ['bridge', 'docked', 'map', 'system', 'sector', 'galaxy', 'list', 'options', 'over', 'menu', 'universes', 'entry', 'controls'].filter((cx) => helpLine(cx).length > 78);
+  const long = ['bridge', 'docked', 'map', 'system', 'sector', 'galaxy', 'list', 'options', 'over', 'menu', 'universes', 'entry', 'controls', 'encounter'].filter((cx) => helpLine(cx).length > 78);
   assert(!long.length, 'every help line fits in 80 columns' + (long.length ? ': ' + long.join(' ') : ''));
 }
 
