@@ -85,7 +85,7 @@ One seeded stream, `mulberry32(seed ^ 0x4157)`, so the same seed and length alwa
 ### Data and versions
 - **Fields:** `galaxy.age`, `galaxy.calendar`; per faction `wealth`, `founded`, `fallen`, `relations[id] = { score, entries: [{ eventId, amount, year }] }`, `wars` and `treaties`; per sector `prosperity`, `raids` and `pirateActivity`.
 - **History records:** `world.history` entries become `{ id, date, type, text, refs: { sectors, factions, figures, ships, artifacts } }`. Play-time entries gain a `date`, and old entries are converted on load.
-- **Versions:** `GALAXY_GEN_VERSION` goes to 3, and the change is additive, so `SAVE_VERSION` stays at 3. A VS-003 save loads with `age: 0` and its date starting from Y1.
+- **Versions:** `genGalaxy` is unchanged (`GALAXY_GEN_VERSION` stays 2). History is applied after it and marked `galaxy.chronicle`. The fields are additive, so `SAVE_VERSION` stays 3. A VS-003 save loads with `age: 0` and its date starting from Y1.
 - **Modules:**
   - `calendar.js` (date maths and formatting, right after `util`);
   - `chronicle.js` (the simulation; `stepMonth` for the screen, `simulateHistory` for tests), after `galaxygen`;
