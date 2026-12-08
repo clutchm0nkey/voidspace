@@ -35,6 +35,14 @@ function knownAnomalies(game) {
     .map((id) => (game.g.system.anomalies || []).find((a) => a.id === id)).filter(Boolean);
 }
 
+// How many of one system's anomalies this captain has detected, and how many are resolved
+// (anomaly ids are unique per system, so knowledge works across systems). For the Sector map.
+function anomalyCounts(game, sys) {
+  const known = game.knowledge.anomalies || {};
+  const list = (sys.anomalies || []).filter((a) => known[a.id]);
+  return { known: list.length, resolved: list.filter((a) => a.resolved).length };
+}
+
 // The choices on show this turn: fight choices while an enemy lives, else the scene's, with
 // used once-choices gone.
 function visibleChoices(game, enc) {
@@ -241,7 +249,7 @@ function doLoot(game, enc, mode, extraData) {
     if (got > 0) { ship.materials[id] = (ship.materials[id] || 0) + got; gained.push(`${got} ${RESOURCES[id].name}`); }
     matLost += add - got;
   }
-  if (matLost > 0) lost.push(`${matLost} units of materials (hold full)`);
+  if (matLost > 0) lost.push(`${matLost} unit${matLost === 1 ? '' : 's'} of materials (hold full)`);
   const mods = half ? r.modules.filter((_, i) => i % 2 === 0) : r.modules;
   for (const m of mods) ship.cargo.push({ id: m.id, level: m.level, on: true });
   if (mods.length < r.modules.length) lost.push(`${r.modules.length - mods.length} module(s) (damaged in the breach)`);
@@ -282,5 +290,5 @@ function closeEncounter(game) {
   game.encounter = null;
 }
 
-module.exports = { skills, checkInfo, anomalyAt, knownAnomalies, investigateInfo, startEncounter,
+module.exports = { skills, checkInfo, anomalyAt, knownAnomalies, anomalyCounts, investigateInfo, startEncounter,
   choose, encounterView, closeEncounter };

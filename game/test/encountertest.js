@@ -285,7 +285,8 @@ function selftestLoot() {
     s.cargo.filter((m) => m.id === 'deflector').length === 2 && s.cargo.filter((m) => m.id === 'aux_tank').length === 1 &&
     chartedCount(game) > chartedBefore && a.resolved && a.resolved.by === game.captainId,
     'loot all grants exactly the stored reward; modules go to cargo and charts cover nearby sectors');
-  assert(game.log.some((l) => l.msg.includes('Lost for lack of room')), 'the result line says what was lost for lack of room');
+  assert(game.log.some((l) => l.msg.includes('Lost for lack of room') && l.msg.includes('1 unit of materials (hold full)')),
+    'the result line says what was lost for lack of room, with the right unit count (1 unit)');
   const other = newCaptainGame(game.universe, 'Other');
   assert(other.g.system.anomalies.find((x) => x.id === a.id).resolved.by === game.captainId,
     'the anomaly is marked resolved for every captain');

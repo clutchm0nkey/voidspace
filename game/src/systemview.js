@@ -5,6 +5,7 @@ const { S, fit } = require('./util');
 const { CATALOG } = require('./catalog');
 const { depositText } = require('./resources');
 const { bodyKnowledge } = require('./sim');
+const { knownAnomalies } = require('./anomalies');
 
 const ZONE_LABEL = { inner: 'inner', habitable: 'habit.', outer: 'outer' };
 const CONFIG = ['single star', 'binary', 'trinary', 'quaternary'];
@@ -54,6 +55,14 @@ function systemRows(game) {
       for (const m of moons) stationsOf(m.id, '               ');
     }
   }
+  // The detected anomalies of this system, in the order found; undetected ones are not listed.
+  const found = knownAnomalies(game);
+  if (found.length) {
+    row('', '');
+    row('ANOMALIES', S.bold + S.byellow);
+    for (const a of found) row(`  ${fit(a.name, 26)}danger ${a.danger}  ${a.resolved ? 'resolved' : 'detected'}`,
+      a.resolved ? S.gray : a.danger >= 3 ? S.bred : S.byellow, { kind: 'anomaly', obj: a });
+  }
   return rows;
 }
 
@@ -72,6 +81,15 @@ function targetLines(game, target, full) {
     add(o.name, S.bold + S.bmagenta);
     add(`Orbits ${parentName(sys, o.parentId)}`, S.gray);
     if (full) { add('Market:', S.bcyan); for (const it of o.shop) add(` ${CATALOG[it.id].name} Mk${it.level}`); if (!o.shop.length) add(' sold out', S.gray); }
+    return out;
+  }
+  if (target.kind === 'anomaly') {
+    add(o.name, S.bold + S.bwhite);
+    add(`${o.category}, danger ${o.danger}`);
+    const near = o.nearId ? sys.bodies.find((b) => b.id === o.nearId) : null;
+    add(`Near ${near ? near.designation : 'open space'}`, S.gray);
+    const by = o.resolved ? game.universe.registry.find((c) => c.id === o.resolved.by) : null;
+    add(o.resolved ? `resolved by Capt. ${by ? by.name : 'unknown'}` : 'detected', o.resolved ? S.gray : S.bcyan);
     return out;
   }
   const known = bodyKnowledge(game, o);
