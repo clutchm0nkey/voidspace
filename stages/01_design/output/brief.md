@@ -55,7 +55,7 @@ This part covers politics and economy only. Parts 2 and 3 add people, ships, art
 - **S (end history now):** works only after the year-100 minimum. It asks `End history at the end of year N? (Y/N)`, then finishes the current year and stops.
 - **ESC:** asks `Abandon this universe? (Y/N)` and returns to the main menu. Nothing is saved.
 - **While a Y/N question is open,** the simulation pauses.
-- **When history ends,** the screen shows `History complete: N years. Press ENTER to begin.` The start system is generated and the captain starts on `SD <N+1> Alpha 1`.
+- **When history ends,** the screen shows `History complete: N years. Press ENTER to begin.` The starting zone is picked (in this part automatically, as the recommended zone; Part 4 replaces this with the player choosing on a map), its start system is generated, and the captain starts on `SD <N+1> Alpha 1`.
 
 ### In game
 - **The date** shows at the right end of HUD row 1 (the view-tab row), e.g. `SD 251 Gamma 14`.
@@ -141,20 +141,19 @@ This part covers politics and economy only. Parts 2 and 3 add people, ships, art
    - **Casus belli:** the cause is the pair's most negative entry that has an event. If there is none, the cause is `border tensions`.
    - **Records:** this creates a `war` event and a −10 `war` entry.
    - **Pirates:** they never declare war; they raid (step 7).
-5. **War campaigns:** each ongoing war schedules up to 3 battles this year, each in a seeded random month. Each battle is on a front sector, meaning a sector of one side bordering the other. The start sector and any home sector are never a front.
+5. **War campaigns:** each ongoing war schedules up to 3 battles this year, each in a seeded random month. Each battle is on a front sector, meaning a sector of one side bordering the other. A home sector is never a front.
 6. **Peace:** each ongoing war ends this year with a chance of `15% + 5% x full years at war`.
    - **Treaty:** a `treaty` event named `Treaty of <randomName>`, scheduled in a random month.
    - **Score:** a `treaty` entry is added with amount `(-30 - score)`, so the score becomes −30 after it.
    - **Contested sectors:** sectors contested between the two return to `controlled` by their holder.
 7. **Pirate raids:** each live pirate syndicate schedules 1-3 raids this year.
-   - **Targets:** sectors not its own within 2 sectors (Chebyshev distance) of its territory, never the start sector. Each sector's weight is `prosperity x (11 - owner military) / 10`, where an unowned sector counts military 0.
+   - **Targets:** sectors not its own within 2 sectors (Chebyshev distance) of its territory. Each sector's weight is `prosperity x (11 - owner military) / 10`, where an unowned sector counts military 0.
    - **One line per year:** the year's raids by one syndicate are summarised as a single `raid` event in the month of its last raid.
-8. **Pirate seizure:** with a 10% chance a year, a syndicate seizes one bordering sector that is unowned or whose owner has `military <= 3` (never the start sector or a home sector).
+8. **Pirate seizure:** with a 10% chance a year, a syndicate seizes one bordering sector that is unowned or whose owner has `military <= 3` (never a home sector).
 9. **Fall:** a live faction with no sectors, or with `wealth < -50`, falls.
-   - **The capital and the start sector's owner** never fall: their wealth is floored at −50 instead.
+   - **The capital (`f1`)** never falls: its wealth is floored at −50 instead.
 10. **Secession:** at most one sector breaks away per year across the galaxy, with a 3% chance for each faction that qualifies.
     - **Who qualifies:** a lawful faction holding more than `1.5 x startSectors`, with a sector of prosperity < 3 at least 4 sectors from its home (Chebyshev distance).
-    - **Never** the start sector.
     - **The cap:** at most 12 live factions and 20 ever.
 
 **Battles** are applied in their scheduled month:
@@ -189,10 +188,9 @@ This part covers politics and economy only. Parts 2 and 3 add people, ships, art
 
 **finishHistory:**
 1. **Pirate activity:** `pirateActivity` = the number of `raids` in the last 25 years.
-2. **Danger:** recomputed as `class danger + (contested ? 1 : 0) + (unlawful owner ? 1 : 0) + (pirateActivity >= 3 ? 1 : 0)`, clamped 0-5. The start sector's danger stays at 1 or less.
+2. **Danger:** recomputed as `class danger + (contested ? 1 : 0) + (unlawful owner ? 1 : 0) + (pirateActivity >= 3 ? 1 : 0)`, clamped 0-5.
 3. **Cleanup:** `lossStreak` is removed and `galaxy.age` is set.
 4. **Guarantees** (checked, never assumed):
-   - the start sector and its start system are still owned by the same lawful faction, `controlled`, and not contested;
    - every faction's home is either still held by it or the faction has fallen;
    - no sector or system names a fallen or unknown faction as its owner;
    - `relations` equals the pair scores.
@@ -201,24 +199,42 @@ This part covers politics and economy only. Parts 2 and 3 add people, ships, art
 
 **Pirate activity levels** (shown on the map): `NONE` (0), `LOW` (1-2), `HIGH` (3-5), `SEVERE` (6+).
 
+### The start is chosen after history
+- **History knows no start.** The chronicle never reads `galaxy.start`: every sector can be fought over, raided, seized or ruined. `genGalaxy` still picks a start sector and reserves its C3 position as today, because it must stay unchanged. When history runs, that choice is thrown away: `finishHistory` sets `galaxy.start = null`. The leftover Standard class of that sector is just part of the map.
+- **Eligible starting zones** (`startEligible(galaxy, sector)`, in `chronicle.js`, reused by Part 4). A sector is eligible when:
+  - a live lawful faction with `attitude >= 0` holds it;
+  - its state is `controlled`;
+  - its classification allows stations (`maxStations` is not 0);
+  - its owner is not at war at the end of history.
+- **The recommended zone** (`recommendStart(galaxy)`) is the eligible sector with the lowest `danger`, then the lowest `pirateActivity`, then nearest the centre, then the lowest id.
+  - **Fallback:** if no sector is eligible, it is the capital's home.
+  - **Why the fallback always works:** the capital never falls, its home is never a front (so it is never contested), and the government type is lawful with `attitude >= 10`. The sweep proves at least one eligible sector exists on every seed. If none does, it is a bug to report, not a case to patch.
+- **Placing the start** (`placeStart(galaxy, sectorId)`, in `world.js`, also used by Part 4):
+  - **The start system:** the sector's system at position C3, or a new skeleton added there if C3 is empty. A new skeleton has id `<sector>.C3`, seed `systemSeed(seed, id, 0)`, and a name from `randomName(mulberry32((hashStr(id) ^ seed) >>> 0))`.
+  - **Making it the start:** it is owned by the sector's owner and set `controlled`, then generated with today's start guarantees (`startReady`, retried attempts) and outfitted with `isStart`.
+  - **Recording it:** `galaxy.start = { sectorId, systemId, stationId }`.
+  - **Finding it:** `genWorld` currently takes `sec.systems[0]` as the start; `placeStart` must find the start system by its id instead.
+  - **Sector danger is not lowered.** The recommended zone already prefers the safest, and the start system's own guarantees keep the early game viable.
+- **In this part,** the History screen's ENTER uses `placeStart(galaxy, recommendStart(galaxy).id)`. Part 4 puts the player's choice in between.
+
 ### Effects in play
 - **Prices:** `outfitStations` multiplies `priceMult` by `(1.1 - 0.02 x prosperity)`, rounded to 2 decimals. A sector without `prosperity` (a VS-003 save) counts as 5, which gives x1.00, so old universes are unchanged.
 - **Battlefield and ruin anomalies:** `genAnomalies` gains a second RNG stream, `systemSeed(galaxySeed, id, 8)`:
   - **Battlefields:** a system in a sector with `battles > 0` gets one extra Derelict anomaly on a 40% roll, named `Warship wreck (Battle of <sector name>)`.
   - **Ruins:** a system in a `ruin` sector gets one extra Historical anomaly on a 40% roll, named `Ruins of the <fallen faction name>`.
-  - **Rules:** both use the normal placement, reward and detection rules, with danger at the sector's danger + 1 (max 5). They never appear in the start system.
+  - **Rules:** both use the normal placement, reward and detection rules, with danger at the sector's danger + 1 (max 5). They never appear in the start system (they are rolled when a system is generated, after the start is placed, and the start system is skipped).
   - **Version:** `ANOMALY_GEN_VERSION` becomes 2.
   - **Old saves:** a sector without these fields gets exactly today's anomalies, so backfill on VS-003 saves is unchanged.
 
 ### World and flow
-- **`genWorld(seed, size, years = 0)`:** builds `genGalaxy`, then `simulateHistory` when `years > 0`, then generates the start system as today.
-- **The History screen** needs the stepped form instead. `world.js` therefore also exports `startWorld(galaxy)`, which is the start-system part of `genWorld`.
+- **`genWorld(seed, size, years = 0)`:** with `years = 0`, exactly as today. With `years > 0`: `genGalaxy`, then `simulateHistory`, then `placeStart(galaxy, recommendStart(galaxy).id)`.
+- **The History screen** needs the stepped form instead: `newChronicle`, `stepMonth` from `tick`, `finishHistory`, then `placeStart`.
 - **`newUniverse(seed, name, size, years = 0)`** and **`newGame(..., years = 0)`** pass `years` on, and `newUniverse(...)` can also take a ready-made galaxy.
 - **`years = 0` is for tests only.** The UI minimum is 100. With 0, every existing test sees today's galaxy.
 - **`menus.js`:**
   - `startNewUniverse` gains the History step and opens `state.worldgen = { seed, uName, cName, size, years, galaxy, chron, done, stopAt }`, with `state.screen = 'worldgen'`;
   - `tick` advances it by `HISTORY_MONTHS_PER_TICK` months while it is not paused, meaning no `confirm` is open;
-  - when it is done and ENTER is pressed, it calls `startWorld`, `newUniverse` with the galaxy, `newCaptainGame` and `enterGame`, and saves.
+  - when it is done and ENTER is pressed, it calls `placeStart` on the recommended zone, `newUniverse` with the galaxy, `newCaptainGame` and `enterGame`, and saves.
 - **Drawing:** a new `src/worldgenview.js` (after `starmaps`) draws the History screen. `render.js` picks it, and `input.js` handles S, ESC and ENTER on it.
 
 ### Unicode instead of ASCII
@@ -232,7 +248,7 @@ This part covers politics and economy only. Parts 2 and 3 add people, ships, art
 ### Balance impact
 1. **Strictly worse?** No new options. History only reshapes the existing map.
 2. **Costs:** none for the player. Prices vary by ±10% with prosperity, and danger rises by +1 in raided sectors. Both are visible on the Galaxy map.
-3. **Affordability:** start income is unchanged. The start sector is protected from war, raids and seizure, and its danger stays at 1 or less.
+3. **Affordability:** start income is unchanged, because the start system keeps its guarantees wherever it is. The start sector is no longer forced to danger 1 or less. The recommended zone is the safest eligible one, and Part 4 shows danger and pirates before the player chooses.
 4. **Can the player get stuck?** No. The start-system guarantees (`startReady`) are untouched, and the tow and Shift Drive paths are unchanged.
 5. **Visible:** prosperity, pirate activity, wars and the reasons behind them are shown on the Galaxy map. The date is on the HUD.
 
@@ -244,7 +260,7 @@ This part covers politics and economy only. Parts 2 and 3 add people, ships, art
 - **Changed modules:**
   - `galaxygen` exports `FACTION_TYPES` and `INTERESTS`;
   - `anomalygen` (stream 8, version 2);
-  - `world` (`genWorld` years, `startWorld`, prices);
+  - `world` (`genWorld` years, `placeStart`, prices);
   - `sim` (`newUniverse` and `newGame` years or galaxy);
   - `menus` (History step, `worldgen` state, tick);
   - `render`, `input` and `controls` (History screen keys);
@@ -267,7 +283,11 @@ This part covers politics and economy only. Parts 2 and 3 add people, ships, art
 - [ ] **`genGalaxy` unchanged:** its output for a seed is identical to before this part, so `years = 0` worlds equal today's. All 307 existing checks still pass.
 - [ ] **Ledger consistency:** after history, for every pair, the score equals the rounded sum of its entries and both factions' `relations` equal the score. Every entry of a kind other than origin, outlaws, border and trade points to an existing event. Every war has a cause, and every ended war has a treaty or a fall.
 - [ ] **Coherence of ownership:** no sector or system is owned by a fallen or unknown faction. Every live faction holds its home or has fallen. Every captured sector has a matching `capture` event naming the new owner. Every pirate-held sector is Pirate Territory, and a retaken sector has its `baseClass` back.
-- [ ] **Start protection:** the start sector and start system are untouched by history (same owner, `controlled`, danger at most 1), and `startReady` holds for the start system, over the sweep.
+- [ ] **Start after history:**
+  - history results are identical whether or not `galaxy.start` is present (simulate a copy with it deleted and compare), and `finishHistory` leaves `galaxy.start` null;
+  - over the sweep, at least one sector is eligible on every seed, and the recommended zone follows the order rule (checked against a brute-force sort);
+  - `placeStart` gives a start system at C3 of the chosen sector, owned by its owner, `controlled`, passing `startReady`, with `galaxy.start` pointing at it. This works whether C3 was empty or already held a system (both cases forced);
+  - the game begins docked there.
 - [ ] **Sweep** (100 seeds each on Small, Medium and Large at 250 years, plus 20 on Large at 500):
   - the guarantees hold on every seed;
   - prosperity stays within 0-10;
@@ -329,7 +349,7 @@ Then read every file you will change before changing it.
   2. `chronicle.js` core: `newChronicle`, ledger and pairs, economy, prosperity, fading and border or trade entries, `stepMonth` and `simulateHistory`, events, with determinism and ledger tests;
   3. wars, battles, captures, peace, fall and secession, with the forced tests;
   4. pirates (raids, seizure, retaking), `finishHistory` (pirate activity, danger, guarantees), plus the sweep;
-  5. world and sim integration: `genWorld` years, `startWorld`, `newUniverse` and `newGame`, prosperity prices, battlefield and ruin anomalies (`ANOMALY_GEN_VERSION` 2), save round-trip and VS-003 save compatibility, save size;
+  5. world and sim integration: `startEligible`, `recommendStart`, `placeStart`, `genWorld` years, `newUniverse` and `newGame`, prosperity prices, battlefield and ruin anomalies (`ANOMALY_GEN_VERSION` 2), save round-trip and VS-003 save compatibility, save size;
   6. the History screen: menus History step and `worldgen` state, `worldgenview`, render, input and controls, with key-press tests;
   7. Galaxy map panel lines, with tests;
   8. docs (`architecture`, `procedural-generation`, `game-design-and-balance`, `selftest-guide`), `build-notes.md` and `check.md`.
