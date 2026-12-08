@@ -182,10 +182,23 @@ function genAnomalies(system, sector, galaxySeed, isStart) {
       faintness: cat.faint, seed: systemSeed(galaxySeed, id, 0), trap, reward, resolved: null };
   };
   for (let i = 0; i < count; i++) {
-    const a = makeOne(isStart && i === 0);
+    const a = makeOne(isStart && out.length === 0);
     if (!a) continue;
     taken.add(idx(a.x, a.y));
     out.push(a);
+  }
+  return out;
+}
+
+// Sensor detection: the system's anomalies within sensor range of (x, y) that the captain has
+// not detected yet. Range shrinks by the anomaly's faintness (minimum 1), same distance test
+// as charting. known may be undefined (a Part 2 save without knowledge.anomalies).
+function detectAnomalies(system, x, y, r, known) {
+  const out = [];
+  for (const a of system.anomalies || []) {
+    if (known && known[a.id]) continue;
+    const range = Math.max(1, r - a.faintness), dx = a.x - x, dy = a.y - y;
+    if (dx * dx + dy * dy <= range * range + 1) out.push(a);
   }
   return out;
 }
@@ -201,4 +214,4 @@ function wreckAnomaly(system, wreck, n) {
     resolved: null };
 }
 
-module.exports = { ANOMALY_GEN_VERSION, CATEGORIES, genAnomalies, wreckAnomaly };
+module.exports = { ANOMALY_GEN_VERSION, CATEGORIES, genAnomalies, wreckAnomaly, detectAnomalies };

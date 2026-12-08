@@ -1,14 +1,14 @@
 'use strict';
-// VS-003 Part 3 checks, step 1: anomaly generation and determinism. Swept over 300 systems
-// (100 seeds x 3 sectors), 300 start systems and the wreck and resource rules. The encounter
-// engine, detection and the stored-system backfill are checked in later steps.
+// VS-003 Part 3 checks, steps 1 and 2: anomaly generation and determinism, then storing, the
+// stored-system backfill, sensor detection and wrecks. The encounter engine is checked in step 3.
 const { mulberry32 } = require('../src/util');
 const { RESOURCES, rollDeposits } = require('../src/resources');
-const { CATALOG, buyPrice } = require('../src/catalog');
-const { inb, idx, nearStar } = require('../src/galaxy');
+const { CATALOG, buyPrice, shipStats } = require('../src/catalog');
+const { T, inb, idx, nearStar } = require('../src/galaxy');
 const { genSystem } = require('../src/systemgen');
 const { genGalaxy, systemOptions } = require('../src/galaxygen');
-const { genWorld, findSystem, findSector } = require('../src/world');
+const { genWorld, findSystem, findSector, ensureSystem } = require('../src/world');
+const { enterSystem, newGame, newCaptainGame, captainLost, reveal, update } = require('../src/sim');
 const { ANOMALY_GEN_VERSION, CATEGORIES, genAnomalies, wreckAnomaly } = require('../src/anomalygen');
 
 const SEEDS = 100;
@@ -152,6 +152,115 @@ function selftestAnomalies(tmp) {
     RESOURCES.alien_artifacts.name === 'Alien artifacts' && RESOURCES.alien_artifacts.tier === 'rare' && RESOURCES.alien_artifacts.value === 60 &&
     RESOURCES.shift_gas.value === 16 && Object.values(RESOURCES).every((r) => typeof r.value === 'number') && !leak,
     'every resource has a value; salvage and alien artifacts exist as anomaly-only resources and never appear in deposits' + (leak ? `: ${leak}` : ''));
+
+  // --- step 2: the stored-system backfill, including the start system generated in genWorld
+  const bg = genWorld(777);
+  const bskel = bg.sectors.flatMap((s) => s.systems).find((s) => s.id !== bg.start.systemId);
+  const freshDump = JSON.stringify(ensureSystem(bg, bskel.id));
+  delete bskel.anomalies; delete bskel.anomalyGen;
+  ensureSystem(bg, bskel.id);
+  assert(bskel.anomalyGen === ANOMALY_GEN_VERSION && JSON.stringify(bskel) === freshDump,
+    'a stored system with its anomalies and anomalyGen deleted gets exactly what fresh generation gives');
+  const bstart = ensureSystem(bg, bg.start.systemId);
+  assert(Array.isArray(bstart.anomalies) && bstart.anomalyGen === ANOMALY_GEN_VERSION && bstart.anomalies.length >= 1,
+    'the start system, generated in genWorld, is covered by the backfill and keeps its teaching anomaly');
+
+  // --- a new captain starts knowing no anomalies
+  let ng = null;
+  for (let s = 1; s <= 50 && !ng; s++) {
+    const gm = newGame(s * 3571 + 11);
+    if (gm.knowledge.anomalies && !Object.keys(gm.knowledge.anomalies).length) ng = gm;
+  }
+  assert(ng, 'a new captain knows no anomalies (knowledge.anomalies starts empty)');
+
+  // --- faint anomaly detection: driven by placing the ship just outside and just inside the range
+  const faintSpot = (gm) => {
+    const gal = gm.universe.world.galaxy;
+    for (const sec of gal.sectors) for (const s of sec.systems) {
+      const sys = ensureSystem(gal, s.id);
+      for (const a of sys.anomalies || []) {
+        if (a.faintness !== 2) continue;
+        const r = Math.max(1, shipStats(gm.ship).radius - a.faintness);
+        for (const sgn of [1, -1]) {
+          const inc = { x: a.x + sgn * r, y: a.y }, outc = { x: a.x + sgn * (r + 1), y: a.y };
+          if (!inb(inc.x, inc.y) || !inb(outc.x, outc.y)) continue;
+          enterSystem(gm, sys.id);
+          const tl = gm.g.tiles;
+          if (tl[idx(inc.x, inc.y)] !== T.NEBULA && tl[idx(outc.x, outc.y)] !== T.NEBULA) return { sys, a, inc, outc };
+        }
+      }
+    }
+    return null;
+  };
+  let dgame = null, dspot = null;
+  for (const seed of [4242, 7, 99, 1234, 55555]) {
+    const gm = newGame(seed);
+    dspot = faintSpot(gm);
+    if (dspot) { dgame = gm; break; }
+  }
+  assert(dspot, 'found a faint anomaly with free cells just inside and outside its detection range');
+  enterSystem(dgame, dspot.sys.id);
+  const dship = dgame.ship;
+  dship.docked = null;
+  dship.x = dspot.outc.x; dship.y = dspot.outc.y;
+  reveal(dgame);
+  assert(!dgame.knowledge.anomalies[dspot.a.id], 'a faint anomaly is not detected from just outside max(1, radius - faintness)');
+  dship.x = dspot.inc.x; dship.y = dspot.inc.y;
+  reveal(dgame);
+  assert(dgame.knowledge.anomalies[dspot.a.id] === 'detected' && dgame.log.some((l) => l.msg.startsWith('Sensors: anomaly detected')),
+    'the same anomaly is detected from just inside its range, with a sensor log line');
+
+  // --- a distress beacon is detected on entering its system
+  const dgal = dgame.universe.world.galaxy;
+  let dst = null;
+  for (const sec of dgal.sectors) for (const s of sec.systems) {
+    const a = (ensureSystem(dgal, s.id).anomalies || []).find((x) => x.category === 'distress');
+    if (a) { dst = { id: s.id, a }; break; }
+    if (dst) break;
+  }
+  assert(dst, 'found a system with a distress beacon');
+  const beacon = newCaptainGame(dgame.universe, 'Beacon Tester');
+  enterSystem(beacon, dst.id);
+  assert(beacon.knowledge.anomalies[dst.a.id] === 'detected' && beacon.log.some((l) => l.msg.startsWith('Sensors: anomaly detected')),
+    'a distress beacon is detected on entering its system');
+
+  // --- a captain's death leaves a Wreckage anomaly the next captain can detect
+  const dw = newGame(31337, 'Wreck World', 'Old Salt');
+  const dwStn = dw.g.start, dwShip = dw.ship;
+  const expModules = Object.values(dwShip.slots).filter(Boolean).length + dwShip.cargo.length;
+  const expCredits = Math.floor(dwShip.credits / 2);
+  dwShip.docked = null; dwShip.x = dwStn.x; dwShip.y = dwStn.y;
+  captainLost(dw, 'test');
+  const pwreck = dw.universe.world.wrecks[dw.universe.world.wrecks.length - 1];
+  const pwa = dw.g.system.anomalies.find((a) => a.id === pwreck.anomalyId);
+  assert(pwreck.anomalyId && pwa && pwa.category === 'wreckage' && pwa.name === `Wreck of the ${pwreck.shipName}` && pwa.danger === 1 &&
+    pwa.faintness === 2 && pwa.reward.modules.length === expModules && pwa.reward.credits === expCredits && !Object.keys(pwa.reward.materials).length,
+    "a captain's death creates a Wreckage anomaly holding the dead ship's modules and cargo and half its credits");
+  const nextCap = newCaptainGame(dw.universe, 'Next');
+  assert(nextCap.knowledge.anomalies[pwa.id] === 'detected', 'the next captain detects the wreck at the start station');
+
+  // --- a wreck saved without anomalyId (Part 2) becomes an anomaly when its system loads
+  const pgame = newGame(2024, 'Part Two', 'Old Timer');
+  const pgal = pgame.universe.world.galaxy, psys = pgal.sectors[0].systems[0];
+  ensureSystem(pgal, psys.id);
+  const pBefore = psys.anomalies.length;
+  const p2wreck = { systemId: psys.id, x: 5, y: 5, captainId: 99, captainName: 'Old', shipName: 'Ghost', time: 0,
+    modules: [{ id: 'deflector', level: 1 }], cargo: [], credits: 99, salvaged: false };
+  pgame.universe.world.wrecks.push(p2wreck);
+  ensureSystem(pgal, psys.id, pgame.universe.world.wrecks);
+  const p2a = psys.anomalies[pBefore];
+  assert(psys.anomalies.length === pBefore + 1 && p2wreck.anomalyId === p2a.id && p2a.name === 'Wreck of the Ghost' && p2a.reward.credits === 49,
+    'a wreck saved without anomalyId becomes an anomaly when its system loads');
+
+  // --- game time does not advance while an encounter is open
+  const du = newGame(555);
+  du.encounter = { id: 'test' };
+  const duT = du.time, duU = du.universe.time;
+  update(du, 1);
+  assert(du.time === duT && du.universe.time === duU, 'update does not advance time while game.encounter is set');
+  du.encounter = null;
+  update(du, 1);
+  assert(du.time > duT && du.universe.time > duU, 'time advances again once the encounter is closed');
 }
 
 module.exports = { selftestAnomalies };
