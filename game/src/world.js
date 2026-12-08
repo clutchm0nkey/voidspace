@@ -5,6 +5,7 @@
 // from their sector and owner when their system is generated.
 const { mulberry32, S } = require('./util');
 const { CATALOG } = require('./catalog');
+const { RESOURCES } = require('./resources');
 const { MW, MH, T, inb, idx } = require('./galaxy');
 const { genSystem, startReady, beltCell } = require('./systemgen');
 const { SECTOR_CLASSES, hashStr, systemSeed, systemOptions, genGalaxy } = require('./galaxygen');
@@ -33,8 +34,9 @@ function outfitStations(galaxy, sec, sys, isStart) {
     stn.refinery = !abandoned && (isStart ? i === 0 : rnd() < refineryChance);
     stn.materials = {};
     if (abandoned) { stn.shop = []; return; }
-    if ((sec.profile.exotic_gases || 1) >= 1.5) stn.materials.exotic_gases = 6;
+    if ((sec.profile.exotic_gases || 1) >= 1.5) stn.materials.exotic_gases = 10;
     else if (rnd() < 0.2) stn.materials.exotic_gases = 10;
+    for (const mid of Object.keys(stn.materials)) stn.materials[mid] = Math.max(stn.materials[mid], RESOURCES[mid].value); // a station never sells a material below its resource value
     if (owner) {
       const lean = Object.keys(CATALOG).filter((k) => owner.lean.includes(CATALOG[k].slot));
       stn.shop.push({ id: lean[ri(0, lean.length - 1)], level: ri(1, 2) });
