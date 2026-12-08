@@ -22,6 +22,7 @@ const { selftestAnomalies } = require('./anomalytest');
 const { selftestEncounters } = require('./encountertest');
 const { selftestEncounterKeys } = require('./encountertest2');
 const { selftestMaps } = require('./maptest');
+const { selftestSaves } = require('./savetest');
 
 // Headless check. Everything that touches disk uses a temp folder.
 function selftest() {
@@ -43,7 +44,7 @@ function selftest() {
     selftestShell(tmp);
     selftestSystems(tmp);
     selftestGalaxy(tmp);
-    [selftestAnomalies, selftestMaps, selftestEncounters, selftestEncounterKeys].forEach((fn) => fn(tmp));
+    [selftestAnomalies, selftestMaps, selftestEncounters, selftestEncounterKeys, selftestSaves].forEach((fn) => fn(tmp));
     assert(snapshot(defaultDataDir()) === realBefore, 'self-test did not touch the real save folder');
     ok = true;
   } catch (e) {

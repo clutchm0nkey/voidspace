@@ -46,7 +46,7 @@ function systemState(game, sys) {
 // The flight grid of one system (generated now if nobody has been there), with this
 // captain's charts of it (stars, stations and orbits are charted on the first visit).
 function enterSystem(game, systemId) {
-  const sys = ensureSystem(game.universe.world.galaxy, systemId);
+  const sys = ensureSystem(game.universe.world.galaxy, systemId, game.universe.world.wrecks); // wrecks: Part 2 saves convert on load
   const g = buildGrid(sys);
   exploreSector(game, systemId.split('.')[0]);
   const k = game.knowledge.systems[systemId];
@@ -152,7 +152,8 @@ function reveal(game) {
 }
 
 // Sensors: newly detected anomalies enter this captain's knowledge, with a log line each.
-// A captain loaded without knowledge.anomalies (a Part 2 save) detects nothing until step 6.
+// saves.js defaults knowledge.anomalies to {} on load, so the guard below only covers direct
+// construction; a loaded Part 2 captain detects its system's distress beacons on load.
 function detectIn(game, list) {
   const known = game.knowledge.anomalies;
   if (!known) return;
