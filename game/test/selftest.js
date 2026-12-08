@@ -19,6 +19,7 @@ const { handleKey } = require('../src/input');
 const { selftestSystems } = require('./systemstest');
 const { selftestGalaxy } = require('./galaxytest');
 const { selftestAnomalies } = require('./anomalytest');
+const { selftestEncounters } = require('./encountertest');
 
 // Headless check. Everything that touches disk uses a temp folder.
 function selftest() {
@@ -41,6 +42,7 @@ function selftest() {
     selftestSystems(tmp);
     selftestGalaxy(tmp);
     selftestAnomalies(tmp);
+    selftestEncounters(tmp);
     assert(snapshot(defaultDataDir()) === realBefore, 'self-test did not touch the real save folder');
     ok = true;
   } catch (e) {

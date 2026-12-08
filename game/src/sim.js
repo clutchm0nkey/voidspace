@@ -376,4 +376,4 @@ function install(game, slot, cargoIdx) {
 }
 
 module.exports = { enterSystem, bodyKnowledge, survey, sectorState, systemState, chartSector, newCaptainGame, newGame, captainOf,
-  nearestPlace, captainLost, log, reveal, poiAt, addWaypoint, engage, allStop, dock, enterCell, update, install };
+  nearestPlace, captainLost, log, history, reveal, poiAt, addWaypoint, engage, allStop, dock, enterCell, update, install };
