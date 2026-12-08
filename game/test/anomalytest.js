@@ -10,6 +10,7 @@ const { genGalaxy, systemOptions } = require('../src/galaxygen');
 const { genWorld, findSystem, findSector, ensureSystem } = require('../src/world');
 const { enterSystem, newGame, newCaptainGame, captainLost, reveal, update } = require('../src/sim');
 const { ANOMALY_GEN_VERSION, CATEGORIES, genAnomalies, wreckAnomaly } = require('../src/anomalygen');
+const { startEncounter, choose, encounterView } = require('../src/anomalies');
 
 const SEEDS = 100;
 const START_SEEDS = 300;
@@ -227,6 +228,7 @@ function selftestAnomalies(tmp) {
   // --- a captain's death leaves a Wreckage anomaly the next captain can detect
   const dw = newGame(31337, 'Wreck World', 'Old Salt');
   const dwStn = dw.g.start, dwShip = dw.ship;
+  dwShip.cargo.push({ id: 'deflector', level: 1 }); // known cargo the wreck must hold
   const expModules = Object.values(dwShip.slots).filter(Boolean).length + dwShip.cargo.length;
   const expCredits = Math.floor(dwShip.credits / 2);
   dwShip.docked = null; dwShip.x = dwStn.x; dwShip.y = dwStn.y;
@@ -238,6 +240,21 @@ function selftestAnomalies(tmp) {
     "a captain's death creates a Wreckage anomaly holding the dead ship's modules and cargo and half its credits");
   const nextCap = newCaptainGame(dw.universe, 'Next');
   assert(nextCap.knowledge.anomalies[pwa.id] === 'detected', 'the next captain detects the wreck at the start station');
+
+  // --- the next captain plays the wreck and receives exactly the dead ship's modules and half its credits
+  const ncShip = nextCap.ship;
+  const deadMods = pwa.reward.modules.map((m) => `${m.id}:${m.level}`).sort();
+  const ncBefore = ncShip.cargo.length, ncCr = ncShip.credits;
+  ncShip.docked = null; ncShip.course = null; ncShip.x = pwa.x; ncShip.y = pwa.y;
+  reveal(nextCap);
+  startEncounter(nextCap);
+  const wreckPick = (label) => encounterView(nextCap).choices.findIndex((c) => c.label === label) + 1;
+  choose(nextCap, wreckPick('Match its spin'), () => 100);
+  choose(nextCap, wreckPick('Salvage carefully'), () => 100);
+  const ncGained = ncShip.cargo.slice(ncBefore).map((m) => `${m.id}:${m.level}`).sort();
+  assert(JSON.stringify(ncGained) === JSON.stringify(deadMods) && ncShip.credits === ncCr + pwa.reward.credits &&
+    pwa.resolved && pwa.resolved.by === nextCap.captainId,
+    'the next captain plays the wreck: cargo gains exactly the dead ship\'s modules and cargo modules, and half its credits are paid');
 
   // --- a wreck saved without anomalyId (Part 2) becomes an anomaly when its system loads
   const pgame = newGame(2024, 'Part Two', 'Old Timer');
@@ -261,6 +278,30 @@ function selftestAnomalies(tmp) {
   du.encounter = null;
   update(du, 1);
   assert(du.time > duT && du.universe.time > duU, 'time advances again once the encounter is closed');
+
+  // --- a distress trap: answering starts the ambush fight, and winning takes half and resolves it
+  let tg = null, ta = null;
+  for (let seed = 1; seed <= 300 && !tg; seed++) {
+    const g3 = newGame(seed, 'Trap World', 'Trap Tester');
+    const a3 = (g3.g.system.anomalies || []).find((x) => x.category === 'distress');
+    if (a3) { a3.trap = true; tg = g3; ta = a3; }
+  }
+  assert(tg, 'found a distress anomaly to turn into a trap');
+  const tShip = tg.ship;
+  tShip.docked = null; tShip.course = null; tShip.x = ta.x; tShip.y = ta.y;
+  tg.knowledge.anomalies[ta.id] = 'detected';
+  const tCr = tShip.credits, tFuel = tShip.shiftFuel;
+  startEncounter(tg);
+  choose(tg, encounterView(tg).choices.findIndex((c) => c.label === 'Answer and approach') + 1, () => 100);
+  assert(tg.encounter.enemy && tg.encounter.enemy.name === 'Pirate ambushers' &&
+    encounterView(tg).choices.map((c) => c.label).join('|') === 'Fight|Evasive manoeuvres|Divert power to shields|Escape',
+    'a distress trap: Answer and approach starts a fight with the Pirate ambushers, and the window shows the four fight choices');
+  let tGuard = 0;
+  while (tg.encounter.enemy && !tg.over && tGuard++ < 20) choose(tg, 1, () => 100);
+  assert(ta.resolved && tg.encounter.done && !tg.over &&
+    tShip.credits === tCr + Math.floor(ta.reward.credits / 2) &&
+    tShip.shiftFuel === Math.min(shipStats(tShip).shiftCap, tFuel + Math.floor(ta.reward.shiftFuel / 2)),
+    'winning the ambush takes half the reward (credits and Shift Fuel floored) and resolves the anomaly');
 }
 
 module.exports = { selftestAnomalies };

@@ -1,6 +1,6 @@
 # Build notes: VS-003 Part 3 (Anomalies, discovery and salvage)
 
-Brief: `stages/01_design/output/brief.md` (approved 2026-12-08 with Harvey's decisions: turn-based encounters, limited material selling). Branch: `task/VS-003-3`. Type: feature (part 3 of 4). Commits: 54ec133 (step 1), d45fbd0 (2), 0779028 + 8c3817a (3 + review fixes), b2f94eb + 1973db5 (4 + fixes), fe2949f + a0de823 (5 + fix), b38ab74 (6), c712ca9 (7).
+Brief: `stages/01_design/output/brief.md` (approved 2026-12-08 with Harvey's decisions: turn-based encounters, limited material selling). Branch: `task/VS-003-3`. Type: feature (part 3 of 4). Commits: 54ec133 (step 1), d45fbd0 (2), 0779028 + 8c3817a (3 + review fixes), b2f94eb + 1973db5 (4 + fixes), fe2949f + a0de823 (5 + fix), b38ab74 (6), c712ca9 (7), acf348b (8) + this fix.
 
 ## What was built
 
@@ -38,11 +38,11 @@ Brief: `stages/01_design/output/brief.md` (approved 2026-12-08 with Harvey's dec
 
 - No `require` points down the module order: util, screen, catalog, resources, galaxy, systemgen, galaxygen, anomalygen, world, pathing, sim, stations, travel, encounters, anomalies, saves, controls, systemview, encounterview, starmaps, ui, menus, render, input.
 - Every export is used by another module or a test; all files under 400 lines (largest: `test/selftest.js` 399, `src/sim.js` 380).
-- `node game/starship.js --selftest`: 303 checks, `SELFTEST OK`; also via `Play VoidSpace.cmd --selftest`. All 150 Part 2 checks are still present (three carry world-derived names — Rhaith A II / Ospho instead of Linysol A II / Narrhacor — same assertions).
+- `node game/starship.js --selftest`: 307 checks, `SELFTEST OK`; also via `Play VoidSpace.cmd --selftest`. All 150 Part 2 checks are still present unchanged.
 
 ## Left out
 
-- Nothing from the brief. One coverage note: the distress **trap** branch (trap → fight "Pirate ambushers") has no dedicated assertion — the data and the trap flag are checked at generation, and the genuine branch is played to the courier scene; see `check.md`.
+- Nothing from the brief. The step 8 review found two acceptance items without a direct assertion (the distress trap fight, and playing the dead captain's own wreck end-to-end); both were added to `test/anomalytest.js` in the step 8 fix commit.
 - Balance sweeps beyond the acceptance checks (Part 4); weapons and combat outside encounters (VS-005).
 
 ## Docs updated
