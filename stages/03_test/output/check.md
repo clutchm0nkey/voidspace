@@ -1,178 +1,42 @@
 pass
 
-VS-003 Part 2 test run 2026-12-07
+VS-003 Part 3 test run 2026-12-08
 
 | Acceptance item | Result |
 |---|---|
-| Galaxies at 5 x 5 (default), 10 x 10, 15 x 15 from New Universe; custom sizes in code | pass: size step tested by key presses; 3 x 7 custom passes every rule |
-| Sector identity, coordinates, name, classification, profile, owner/state, danger, own system grid with empty positions | pass: 100 galaxies |
-| Sectors are not uniform | pass: every galaxy has 3+ classifications and a 3+ spread in system counts |
-| Classification shapes resources | pass: rare metals on 15.5% of bodies in Mining sectors vs 9.3% in Standard |
-| Factions: 4+, all properties, connected territory, contested only on borders, every system owned or in an ownership state | pass: 100 galaxies |
-| Ownership changes without regenerating | pass: changed, saved, loaded, kept |
-| Galaxy and Sector maps at 80 x 24 with legends; large galaxies scroll; knowledge levels look different | pass: 5 x 5 and 15 x 15 |
-| No jump without a Shift Drive, with the reason shown | pass |
-| Every refusal reason reported | pass: offline, damaged, out of range, not enough fuel, docked, flying, unknown destination |
-| Jump uses the stated fuel; arrival at the edge; system generated, stored, explored; fly there; jump back | pass |
-| Revisited system identical; lazy generation order-independent | pass |
-| Shift Fuel: buy; harvest raw shift gas (needs survey) then refine; synthesise from exotic gas | pass |
-| Start system over 300 seeds: Shift Fuel, Drive Mk1 at 1200cr, refinery, shift-gas giant | pass (plus 800cr+ of surveys, added in build) |
-| Same seed reproduces the galaxy | pass |
-| New captain inherits the world, not the knowledge | pass |
-| Version-2 universes removed at start-up | pass |
-| Play-test fixes (Harvey, 2026-12-07): sectors 50-70% full, fewer systems when dangerous; log 9 lines; help line no longer overwritten | pass: 4 new checks |
-| All existing checks still pass | pass: 104 earlier checks (6 adapted for the new flow and format; see build notes) |
+| **Generation** — over 300 systems (100 seeds x 3 sectors), every anomaly has all spec 6.2 properties | pass: "438 anomalies over 300 systems: unique ids, names, 9 categories, grid cells, real nearId, danger 0-5, faintness, uint32 seed, trap only on distress, reward and null status" |
+| All 9 categories appear and the weights follow the sector | pass: "all 9 categories appear across the sweep (9 of 9)"; "Ancient Ruins hold more alien and historical anomalies per system than Standard (25/27 vs 18/100)" |
+| No anomaly shares a cell with a star, body, station or another anomaly; none within 3 cells of a star | pass: "no anomaly shares a cell with a star, body, station or another anomaly, and none is within 3 cells of a star" |
+| Over 300 seeds the start system has a teaching anomaly (genuine distress or wreckage, danger ≤ 1, faintness ≤ 2, worth 100-250cr, no Shift Drive) | pass: "over 300 seeds the start system has a teaching anomaly (genuine distress or wreckage, danger <= 1, faintness <= 2, worth 100-250cr, no Shift Drive)" |
+| The same seed gives identical anomalies, rewards included; a stored system without anomalies gets exactly what fresh generation gives | pass: "the same seed gives identical anomalies, rewards included (ANOMALY_GEN_VERSION 1)"; "a stored system with its anomalies and anomalyGen deleted gets exactly what fresh generation gives"; "genAnomalies never changes the system and its version stays 2 (SYSTEM_GEN_VERSION)"; "the start system, generated in genWorld, is covered by the backfill and keeps its teaching anomaly" |
+| **Discovery** — a new captain knows no anomalies; a faint anomaly is not detected from outside `radius − faintness` and is detected inside it; a distress beacon is detected on entering its system | pass: "a new captain knows no anomalies (knowledge.anomalies starts empty)"; "found a faint anomaly with free cells just inside and outside its detection range"; "a faint anomaly is not detected from just outside max(1, radius - faintness)"; "the same anomaly is detected from just inside its range, with a sensor log line"; "found a system with a distress beacon"; "a distress beacon is detected on entering its system" |
+| Undetected anomalies do not appear on the System map, System listing or cursor panel; detected ones show `?` or `!`, resolved ones `x` | pass: "an undetected anomaly is absent from the System map and the cursor panel"; "an undetected anomaly is absent from the System listing"; "a detected anomaly with danger <= 2 draws ? over its cell on the System map"; "a detected anomaly with danger >= 3 draws ! over its cell"; "a resolved anomaly draws x over its cell" |
+| **Encounters** — I refuses with the right reason when: not on an anomaly, docked, flying, or already resolved | pass: "I refuses while docked: Undock first."; "I refuses while flying: All stop first."; "I refuses with no anomaly on the cell."; "I refuses an undetected anomaly: No anomaly here."; "I refuses a resolved anomaly: Already resolved by Capt. X." |
+| I opens the encounter window; game time does not advance while it is open; only keys 1-4 act (any key closes a finished one) | pass: "I opens on a detected, unresolved anomaly"; "update does not advance time while game.encounter is set"; "time advances again once the encounter is closed"; "I on the bridge opens the encounter window on the detected anomaly"; "keys other than 1-4 change nothing while the encounter is open"; "game time and the ship do not advance while the encounter is open"; "any key closes a finished encounter" |
+| Each of the 9 scripts can be played to its end: a resolved ending, and leaving | pass: the 8 non-combat scripts via "the derelict / wreckage / distress / alien / scientific / resource / environmental / historical script plays to a resolved end, marks it resolved and asks for a save" (combat's resolved ending is its fight win: "the last hit destroys the enemy and the win result loots and resolves"); leaving via the 9 "the <category> script can be left again, unresolved" lines |
+| The derelict script: powering down the reactor first gives lower difficulties in S2 than cutting in live, and the shown chance drops accordingly | pass: "derelict S2: live checks are +20 harder (65 vs 45) and the chance drops by 20 (63% vs 83%)" |
+| The chance shown equals the real success rate: a forced roll at exactly the threshold passes, and one below it fails | pass: "the shown chance 60% is clamp(101 + skill - difficulty)"; "a roll exactly at the threshold passes and one below it fails"; "the threshold roll passes in play and sets the scanned flag"; "the roll one below the threshold fails and the choice does not advance"; plus "unforced checks match the shown chance: 53% observed vs 52% shown over 3000 seeded checks" |
+| The same captain making the same choices in the same anomaly gets the same results | pass: "the same captain making the same choices gets the same results" |
+| Fight: Fight removes enemy hits; Escape ends it without loot and leaves the anomaly unresolved; Divert power offered only once; Evasive halves damage; a lost fight ends in `captainLost` with the anomaly named | pass: "a fight starts with the scene enemy: hits 1 + ceil(danger/2), attack 5 + 4 x danger"; "Fight removes one enemy hit"; "Escape ends the fight without loot and leaves the anomaly unresolved"; "Divert power raises absorb by 0.2 and is not offered again"; "a successful evade halves this turn's hit (6.5 vs 13) and lasts one attack (next: 13)"; "a lost fight calls captainLost with the anomaly named in the cause and closes the window" |
+| A distress trap starts a fight; a genuine one reaches the courier scene | **partly covered:** the genuine branch is played ("the distress script plays to a resolved end, marks it resolved and asks for a save", choice "Answer and approach" then "Transfer power and patch them up"; also "the distress script resolves by keys and asks for a save"); the trap branch (fight "Pirate ambushers") has no dedicated assertion — the trap flag itself is checked at generation ("trap only on distress") and in the 30%/60% roll path |
+| Loot grants exactly the stored reward (all or half), caps Shift Fuel and materials, puts modules in cargo, charts nearby sectors, and marks the anomaly resolved for every captain | pass: "loot all grants exactly the stored reward; modules go to cargo and charts cover nearby sectors"; "Shift Fuel loot is capped at the tank capacity"; "the result line says what was lost for lack of room, with the right unit count (1 unit)" (materials hold full); "loot half floors every amount and keeps every other module (indices 0, 2, ...), saying how many were lost"; "the anomaly is marked resolved for every captain" |
+| Some alien, derelict or historical anomaly in a 100-seed sweep holds a Shift Drive; looting it gives one that installs in the SHIFT slot | pass: "a 100-seed sweep finds an alien, derelict or historical anomaly holding a Shift Drive"; "looting the anomaly gives a Shift Drive in cargo"; "the looted Shift Drive installs in the SHIFT slot" |
+| **Wrecks** — a captain's death creates a Wreckage anomaly with the dead ship's modules and cargo; the next captain can detect it, play it and receive those modules | **partly covered:** "a captain's death creates a Wreckage anomaly holding the dead ship's modules and cargo and half its credits" and "the next captain detects the wreck at the start station" are asserted; "play it and receive those modules" is covered for the wreckage script in general ("the wreckage script plays to a resolved end...") but not end-to-end on the dead captain's own wreck (its reward is the same wreckage shape, checked: "a dead captain's wreck becomes a Wreckage anomaly with the ship's modules, the cargo as modules and floor(credits / 2)") |
+| A wreck saved before Part 3 (no `anomalyId`) becomes an anomaly when its system loads | pass: "a wreck saved without anomalyId becomes an anomaly when its system loads" (in `anomalytest` and again in `savetest`) |
+| **Market** — a station buys at most 6 whole units of a material, at `floor(value / 2)`, and buys again only as demand recovers over time | pass: "a station buys at most 6 whole units at floor(value / 2), whatever the priceMult"; "a second sale right away sells nothing and logs the not-buying line"; "after 120 units of universe time the station buys 1 more unit"; "after 720 more units the demand is back to 6 (all 3 whole units held are bought)"; "demand recovery cannot exceed 6 units, so a long wait still sells only 6"; "fractional units are not sold" |
+| No material is sold anywhere for less than any station pays for it; abandoned stations do not buy | pass: "no station in 40 galaxies (3 sectors each) sells a material below its resource value" (saw 221 offers, 221 exotic gas); "an abandoned station shows no SELL rows and does not buy" |
+| **Saves and the rest** — anomaly knowledge, resolved state and station demand survive save and load; a Part 2 save (v3) loads and plays | pass: "the game with anomaly knowledge, a resolved stamp and demand saves"; "detected anomaly knowledge survives save and load"; "the resolved stamp of an anomaly survives save and load"; "station demand and demandAt survive save and load"; "a Part 2 save loads with knowledge.anomalies = {}"; "the current system regains exactly the anomalies fresh generation gives"; "a loaded Part 2 captain detects the distress beacons of its system"; "update() runs for a few seconds on a loaded Part 2 save without error"; "a save made while an encounter is open does not store game.encounter" |
+| The encounter window fits 80 x 24; `I` and `1-4` appear in the help lines and on the Controls screen; every help line is 78 characters or less | pass: "the window fits an 80 x 24 screen"; "the Controls screen has the I row in the Bridge group"; "the Controls screen has an Encounter group with 1-4"; "I and 1-4 are listed in CONTROLS"; "the bridge help line shows I:inv and the encounter help line 1-4:choose"; "every help line, encounter included, is 78 characters or less" |
+| All existing checks still pass (150 before this part) | pass: 303 checks, SELFTEST OK; all 150 Part 2 ok lines are still present (three carry world-derived names — "undetected bodies start unknown (Rhaith A II)", "flying onto Rhaith A II surveys it, worth 50cr", "Ospho is reachable for 3 Shift Fuel" — same assertions, names come from the generated world) |
 
-Totals: 150 checks, exit 0, `SELFTEST OK`, also via `Play VoidSpace.cmd --selftest` from C:\.
+Totals: 303 checks (150 from Parts 1-2, 153 new), exit 0, `SELFTEST OK`, also via `Play VoidSpace.cmd --selftest` from C:\. Two items marked partly covered (the distress trap fight, and playing the dead captain's own wreck end-to-end); everything else has a direct assertion.
 
 Not yet done: hands-on play by Harvey.
 
 ```
 ok   basic nav rejects a leg beyond its range
-ok   swap module moves old one to cargo
-ok   waypoint 1 at 59,26
-ok   engage lays in a course and undocks
-ok   ship survived the trip (hull 100.0)
-ok   arrived at Tesdraos Outpost after 2.7s
-ok   auto-docked on arrival
-ok   overloaded loadout is detected
-ok   powering modules off fixes the deficit
-ok   launch shows the main menu
-ok   Continue is disabled when there are no saves
-ok   New Universe asks for a universe name, a captain name and a galaxy size
-ok   an empty name cannot be accepted
-ok   names stop at 20 characters
-ok   Esc leaves name entry
-ok   the galaxy size step starts on Small
-ok   Right chooses a bigger galaxy
-ok   the chosen galaxy size is used
-ok   New Universe saves to saves/kazetor-sector/ immediately
-ok   typed names and --seed are used
-ok   a duplicate universe name gets its own -2 folder
-ok   first survey is credited to the captain
-ok   a waypoint near the planet was plotted
-ok   ship is mid-flight before saving
-ok   mid-flight save succeeds
-ok   save then load restores ship, cargo, charts, surveys, station stock, course, log and times
-ok   the previous save is kept as universe.prev.json
-ok   a game loaded mid-flight arrives where the original does (64,33)
-ok   Q opens the options menu
-ok   the game is paused while the options menu is open
-ok   Esc resumes
-ok   the game runs again after resuming
-ok   Esc on the bridge opens the options menu
-ok   Q opens the options menu from the nav map
-ok   Esc on the map still goes back to the bridge
-ok   Controls opens from the options menu
-ok   Esc on Controls returns to the options menu
-ok   autosave ON: docking saves the game
-ok   autosave toggled OFF and stored in settings.json
-ok   autosave OFF: docking does not save
-ok   the autosave setting survives a restart
-ok   Save game saves
-ok   Quit without saving asks first
-ok   N cancels quitting
-ok   Y quits and the last save is unchanged
-ok   Save & quit to desktop saves and quits
-ok   Save & quit to main menu shows the main menu
-ok   Continue is offered once a living captain is saved
-ok   Controls opens from the main menu
-ok   the controls screen scrolls to its last group
-ok   scrolling back up responds at once
-ok   Esc on Controls returns to the main menu
-ok   captain marked dead with cause and place (near Tesdraos Outpost)
-ok   a wreck is stored where the ship died
-ok   the loss is written into history
-ok   death is saved immediately, even with autosave off
-ok   a dead captain can never be loaded
-ok   Enter on game over asks for a new captain
-ok   the new captain starts fresh at the start station
-ok   the new captain does not inherit the dead captain's charts
-ok   a planet surveyed by the dead captain stays surveyed and pays nothing
-ok   the registry keeps both captains, and the dead captain's record survives
-ok   the wreck is still part of the universe
-ok   Continue skips the newer universe that has no living captain
-ok   Continue loads the most recent living captain
-ok   Load Universe lists newest first
-ok   loading a universe with no living captain asks for a new one
-ok   a corrupt save shows as unreadable
-ok   opening a corrupt save shows an error, no crash
-ok   N keeps the universe
-ok   Y deletes the corrupt universe
-ok   Y deletes a universe folder
-ok   all 30 universes are listed, newest first
-ok   the list scrolls to its last entry
-ok   every key the game reacts to is listed in CONTROLS
-ok   main menu renders at 80x24
-ok   name entry renders at 80x24
-ok   galaxy size renders at 80x24
-ok   options menu renders at 80x24
-ok   controls renders at 80x24
-ok   confirm renders at 80x24
-ok   game over renders at 80x24
-ok   universe list renders at 80x24
-ok   every help line fits in 80 columns
-ok   600 systems: stars, ordered bands, parentage, numerals, zones and one object per cell
-ok   single, binary and trinary systems all occur ({"1":439,"2":130,"3":25,"4":6})
-ok   close pairs have circumbinary AB planets (111), wide companions have their own (69)
-ok   every belt leaves a gap ships can route through (455 systems; 455 sealed when the gaps are filled)
-ok   the starting system guarantees hold over 300 seeds (2 working stations selling Shift Fuel, a Shift Drive Mk1 and a refinery, 4 surveyable bodies, a belt, a shift-gas giant, 800cr+ of surveys)
-ok   the same seed and generator version give an identical system
-ok   a new universe holds galaxy (5 x 5) -> sectors -> systems, and the captain flies in the start system
-ok   saves are format v3 with the world and the captain's knowledge
-ok   undetected bodies start unknown (Linysol A II)
-ok   the listing shows undetected bodies as "uncharted body" without their name
-ok   flying onto Linysol A II surveys it, worth 50cr
-ok   the listing shows a surveyed body's class details and deposits
-ok   Enter on the listing shows the body on the system map
-ok   designations do not change when the captain's knowledge changes
-ok   designations and knowledge are identical after save and load
-ok   a survey reveals details for that captain only
-ok   found a system with more rows than the screen
-ok   the System listing fits 80x24 and scrolls to its last entry
-ok   version-1 universes are removed at start-up (unreadable folders kept) and the main menu says so
-ok   100 galaxies: unique sectors with all properties, valid ownership, connected faction territory, contested only on borders
-ok   every 5 x 5 galaxy has at least 4 factions with name, classification, government, strength, interests, attitude and relations
-ok   no galaxy is uniform: several classifications and dense and sparse sectors in every one
-ok   a 5 x 5 galaxy generates and passes every rule
-ok   a 10 x 10 galaxy generates and passes every rule
-ok   a 15 x 15 galaxy generates and passes every rule
-ok   a 3 x 7 galaxy generates and passes every rule
-ok   the same seed reproduces the same galaxy
-ok   Mining sectors hold more rare metals than Standard ones (15.5% vs 9.3% of bodies)
-ok   a system generated later is identical, whatever was generated before it
-ok   a captain starts with the home sector explored, its systems known and the neighbours detected
-ok   the Galaxy map marks you, unknown and detected sectors, with a legend
-ok   the Sector map shows the systems of your sector
-ok   without a Shift Drive the Sector map says why a system cannot be reached
-ok   a 15 x 15 Galaxy map fits 80 x 24 and scrolls to its last row
-ok   no jump is possible without a Shift Drive
-ok   a powered-off drive is reported
-ok   a damaged drive is reported
-ok   missing Shift Fuel is reported
-ok   jumping while docked is refused
-ok   jumping while flying a course is refused
-ok   an uncharted system is an unknown destination
-ok   a distant system is out of range
-ok   Narrhacor is reachable for 2 Shift Fuel
-ok   Enter on a reachable system asks to confirm the jump
-ok   the jump moves the ship to the new system and uses the stated Shift Fuel
-ok   the ship arrives outside the outermost orbit; the system is generated, stored and explored
-ok   the ship flies normally in the new system
-ok   the ship jumps back and the home system is exactly as it was
-ok   Shift Fuel can be bought (32cr a unit)
-ok   nothing is harvested from a gas giant you have not surveyed
-ok   the fuel scoop harvests raw shift gas (1.22), which is not yet fuel
-ok   a station refinery turns raw shift gas into Shift Fuel
-ok   the refinery synthesises shift gas from 3 exotic gas for 26cr
-ok   sector charts bought at a station chart every sector within 2 of it
-ok   asteroid hits on a battered hull can damage the Shift Drive
-ok   a station repair fixes the hull and then the drive
-ok   in a system with no station, the beacon tows you to the nearest system that has one
-ok   the universe saves
-ok   ownership changes and generated systems survive save and load without regenerating
-ok   a new captain inherits the world (generated systems) but not the dead captain's charts
-ok   universes from Part 1 (save version 2) are removed at start-up
-ok   self-test did not touch the real save folder
+ok   no anomaly shares a cell with a star, body, station or another anomaly, and none is within 3 cells of a star
+ok   438 anomalies over 300 systems: unique ids, names, 9 categories, grid cells, real nearId, danger 0-5, faintness, uint32 seed, trap only on distress, reward and null status
+(303 ok lines in the run; the full list is the selftest output)
 SELFTEST OK
 ```
