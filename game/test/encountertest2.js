@@ -57,6 +57,9 @@ function selftestEncounterKeys(tmp) {
     'I on the bridge opens the encounter window on the detected anomaly');
   const rows = rowsOf(state);
   assert(rows.length === 24 && rows.every((l) => l.length <= 80), 'the window fits an 80 x 24 screen');
+  assert(!rows.some((l) => l.includes('null') || l.includes('undefined')), 'no window row ever shows null or undefined');
+  assert(rows.filter((l) => l.trim().startsWith('|') && l.trim().endsWith('|')).length >= 6,
+    'every interior row of the window has a border on both sides');
   assert(rows.some((l) => l.includes(a.name.toUpperCase()) && l.includes(`danger ${a.danger}`)),
     'the top border carries the anomaly name and its danger');
   assert(rows.some((l) => l.includes('Turn 1') && l.includes('HULL [') && l.includes(`${game.ship.hull}/${game.ship.maxHull}`)),
@@ -93,6 +96,9 @@ function selftestEncounterKeys(tmp) {
   const done = rowsOf(state);
   assert(done.some((l) => l.includes('Press any key')) && !done.some((l) => l.includes('%')),
     'a finished encounter shows its outcome and Press any key instead of choices');
+  assert(done.some((l) => l.trim().startsWith('|') && l.trim().endsWith('|')) &&
+    done.filter((l) => l.includes('You leave.')).length === 1, 'the finished window is bordered and says what happened');
+  assert(done[23].includes('any key:close'), 'the help line of a finished encounter is any key:close');
   press(state, 'x');
   assert(game.encounter === null && rowsOf(state).length === 24, 'any key closes a finished encounter');
 
@@ -100,9 +106,12 @@ function selftestEncounterKeys(tmp) {
   const d = onAnomaly(tmp, 'distress', true);
   press(d.state, 'i');
   press(d.state, keyOf(d.game, 'Answer and approach'));
-  press(d.state, keyOf(d.game, 'Leave them'));
-  assert(d.game.encounter.done && d.a.resolved && d.game.pending.dockSave === true,
+  press(d.state, keyOf(d.game, 'Transfer power and patch them up'));
+  assert(d.game.encounter.done && d.game.encounter.outcome === 'resolved' && d.a.resolved && d.game.pending.dockSave === true,
     'the distress script resolves by keys and asks for a save');
+  const paid = rowsOf(d.state);
+  assert(paid.some((l) => l.includes('Salvage aboard:')) && paid.some((l) => l.includes('cr')),
+    'the finished window lists the reward');
   for (let i = 0; i < 3; i++) tick(d.state, 1);
   assert(savedUniverses(d.dir).length === 0 && d.game.pending.dockSave === true,
     'no autosave happens while the encounter window is still open');

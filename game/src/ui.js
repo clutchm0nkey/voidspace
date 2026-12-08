@@ -272,7 +272,7 @@ function helpContext(state) {
   const { game, ui } = state;
   if (ui.options) return 'options';
   if (game.over) return 'over';
-  if (game.encounter) return 'encounter';
+  if (game.encounter) return game.encounter.done ? 'encounterdone' : 'encounter';
   if (ui.view === 'map') return 'map';
   if (ui.view === 'system') return 'system';
   if (ui.view === 'sector') return 'sector';

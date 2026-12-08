@@ -94,7 +94,7 @@ const SCRIPTS = {
       ] },
       S2: { text: 'A stranded courier, life support failing.', choices: [
         { label: 'Transfer power and patch them up', check: { skill: 'Engineering', difficulty: 35 },
-          onSuccess: { log: 'The courier patch you well for their rescue.', loot: 'all' },
+          onSuccess: { log: 'The courier pays you well for the rescue.', loot: 'all' },
           onFail: { log: 'The transfer strains your reactor.', damage: 0.5, loot: 'half' } },
         { label: 'Leave them', check: null, onSuccess: { log: 'You leave them to their fate.', end: 'resolved' }, onFail: null },
       ] },

@@ -3,7 +3,7 @@
 // chance equals the real success rate, scene scripts from encounters.js, fights, loot and the
 // resolved history. Game time is frozen while game.encounter is set (sim.update returns early).
 const { mulberry32, clamp, S } = require('./util');
-const { MATERIALS_HOLD, shipStats } = require('./catalog');
+const { MATERIALS_HOLD, CATALOG, shipStats } = require('./catalog');
 const { RESOURCES } = require('./resources');
 const { findSector } = require('./world');
 const { chartSector, captainLost, captainOf, history, log } = require('./sim');
@@ -131,7 +131,8 @@ function applyResult(game, enc, res, rng) {
   }
   if (res.loot) doLoot(game, enc, res.loot, res.extraData || 0);
   if (res.end) { enc.done = true; enc.outcome = res.end; if (res.end === 'resolved') resolveAnomaly(game, enc); }
-  if (res.loot && !enc.enemy) enc.done = true;
+  // Loot without a fight ends the encounter too; the window then says it was resolved.
+  if (res.loot && !enc.enemy) { enc.done = true; if (!enc.outcome) enc.outcome = 'resolved'; }
 }
 
 // One player turn in a fight: the chosen act, then the enemy's attack unless the fight
@@ -191,6 +192,33 @@ function resolveAnomaly(game, enc) {
   game.pending.dockSave = true;
 }
 
+// Log a summary over as many lines as it needs, breaking at commas, so no part is cut off.
+function logSummary(game, text, style) {
+  let cur = '';
+  for (const part of String(text).split(', ')) {
+    if (cur && cur.length + 2 + part.length > 76) { log(game, `${cur}.`, style); cur = part; }
+    else cur = cur ? `${cur}, ${part}` : part;
+  }
+  if (cur) log(game, `${cur}.`, style);
+}
+
+// The reward in words: only the parts really gained, modules by name and mark, the same ones
+// alike counted once ('2 Ion Drive Mk1').
+function lootParts(r, half, data, gotFuel, gained, mods) {
+  const parts = [`${half ? Math.floor(r.credits / 2) : r.credits}cr`];
+  if (data > 0) parts.push(`${data} data`);
+  if (gotFuel > 0) parts.push(`${gotFuel} Shift Fuel`);
+  parts.push(...gained);
+  const names = {};
+  for (const m of mods) {
+    const k = `${CATALOG[m.id].name} Mk${m.level}`;
+    names[k] = (names[k] || 0) + 1;
+  }
+  for (const k of Object.keys(names)) parts.push(names[k] > 1 ? `${names[k]} ${k}` : k);
+  if (r.charts) parts.push('charts of nearby sectors');
+  return parts;
+}
+
 // Grant the anomaly's stored reward ('all', or 'half' with every amount floored, keeping every
 // other module - indices 0, 2, 4, ...). Anything that does not fit is lost and the log says so.
 function doLoot(game, enc, mode, extraData) {
@@ -221,8 +249,15 @@ function doLoot(game, enc, mode, extraData) {
     const gal = game.universe.world.galaxy, here = findSector(gal, game.systemId);
     for (const s of gal.sectors) if (Math.max(Math.abs(s.x - here.x), Math.abs(s.y - here.y)) <= 2) chartSector(game, s.id);
   }
-  log(game, `Salvage aboard: ${half ? Math.floor(r.credits / 2) : r.credits}cr, ${data} data, ${gotFuel} Shift Fuel${gained.length ? ', ' + gained.join(', ') : ''}, ${mods.length} module(s)${r.charts ? ', charts of nearby sectors' : ''}.`, S.bgreen);
-  if (lost.length) log(game, `Lost for lack of room: ${lost.join(', ')}.`, S.byellow);
+  const got = lootParts(r, half, data, gotFuel, gained, mods);
+  const summary = `Salvage aboard: ${got.join(', ')}`;
+  enc.lines.push(`> ${summary}.`);
+  logSummary(game, summary, S.bgreen);
+  if (lost.length) {
+    const gone = `Lost for lack of room: ${lost.join(', ')}`;
+    enc.lines.push(`> ${gone}.`);
+    logSummary(game, gone, S.byellow);
+  }
   resolveAnomaly(game, enc);
 }
 

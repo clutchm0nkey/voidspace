@@ -23,7 +23,7 @@ const CONTROLS = [
   { group: 'Bridge', keys: 'I', ids: ['i'], action: 'Investigate the anomaly under the ship', help: 'I:inv', in: ['bridge'] },
   { group: 'Bridge', keys: 'Esc', ids: ['escape'], action: 'Open the options menu' },
   { group: 'Encounter', keys: '1 / 2 / 3 / 4', ids: ['1', '2', '3', '4'], action: 'Choose an option (the game is frozen while it is open)', help: '1-4:choose', in: ['encounter'] },
-  { group: 'Encounter', keys: 'Any key', ids: [], action: 'Close the window once the encounter is over' },
+  { group: 'Encounter', keys: 'Any key', ids: [], action: 'Close the window once the encounter is over', help: 'any key:close', in: ['encounterdone'] },
   { group: 'System map', keys: 'Arrows / WASD', ids: ['up', 'down', 'left', 'right', 'w', 'a', 's', 'd'], action: 'Move the cursor (Shift: 5 cells)', help: 'Arrows', in: ['map'] },
   { group: 'System map', keys: 'Enter', ids: ['return', 'enter'], action: 'Add a waypoint at the cursor', help: 'Enter:wpt', in: ['map'] },
   { group: 'System map', keys: 'Backspace', ids: ['backspace'], action: 'Remove the last waypoint', help: 'Bksp:undo', in: ['map'] },

@@ -5,15 +5,17 @@
 const { clamp, S, fit } = require('./util');
 const { encounterView } = require('./anomalies');
 
-const MAX_W = 78;       // the widest the window gets, so 80 columns keep a margin
-const MAX_RESULTS = 3;  // newest result lines shown above the choices
+const MAX_W = 78;         // the widest the window gets, so 80 columns keep a margin
+const MAX_RESULTS = 3;    // newest result lines above the choices of a running encounter
+const MAX_RESULTS_DONE = 5; // a finished window has the choices' room for the reward lines
 const HULL_BAR = 10;
+const OVER = 'The encounter is over.';
 
-// What the window says once the encounter is over.
+// What the window says once the encounter is over; an ending without a known text gets OVER.
 const OUTCOME = {
-  resolved: 'The anomaly is resolved. The salvage is aboard.',
-  left: 'You pull away. Nothing here was resolved.',
-  escaped: 'You broke away. The anomaly is not resolved.',
+  resolved: 'The anomaly is resolved.',
+  left: 'You leave.',
+  escaped: 'You break away.',
 };
 
 // Words split into lines no wider than w; the caller clips any single long word.
@@ -45,28 +47,40 @@ function topBorder(v, bw) {
 
 // One row inside the box: text on the left, an optional right-aligned label (hull or chance).
 function drawRow(scr, x, y, row, bw) {
-  scr.put(x + 1, y, ' '.repeat(bw - 2), S.white); // the window covers the game behind it
-  const room = Math.max(0, bw - 4 - (row.right ? row.right.length + 1 : 0));
+  scr.put(x, y, '|' + ' '.repeat(bw - 2) + '|', S.bcyan); // side borders, clearing the game behind
+  const room = Math.max(0, bw - 5 - (row.right ? row.right.length : 0));
   scr.put(x + 2, y, fit(row.text, room), row.dim ? S.gray : S.white);
-  if (row.right) scr.put(x + bw - 1 - row.right.length, y, row.right, S.bcyan);
+  if (row.right) scr.put(x + bw - 2 - row.right.length, y, row.right, S.bcyan);
 }
 
 // The rows inside the box, in display order. A screen that is too short loses rows from the
 // middle: whole result lines first, then the last lines of the scene text.
+// The result lines that fit, wrapped and newest last. A result that does not fit whole is
+// dropped, so no result is ever shown half-way.
+function resultRows(v, iw, max) {
+  const rows = [];
+  for (let i = v.lines.length - 1; i >= 0; i--) {
+    const w = wrap(v.lines[i], iw);
+    if (rows.length + w.length > max) break;
+    rows.unshift(...w);
+  }
+  return rows;
+}
+
 function insideRows(v, iw, max) {
   const tail = v.done
-    ? [{ text: OUTCOME[v.outcome] || v.outcome }, { text: '' }, { text: 'Press any key', dim: true }]
+    ? [{ text: OUTCOME[v.outcome] || OVER }, { text: '' }, { text: 'Press any key', dim: true }]
     : v.choices.map((c, i) => ({ text: `${i + 1}  ${c.label}`, right: c.skill ? `${c.skill}  ${c.chance}%` : '' }));
+  const results = resultRows(v, iw, v.done ? MAX_RESULTS_DONE : MAX_RESULTS);
   const space = (n) => max - 3 - (n ? n + 1 : 0) - tail.length;
-  let n = Math.min(v.lines.length, MAX_RESULTS);
-  while (n > 0 && space(n) < 2) n--;
+  while (results.length > 0 && space(results.length) < 2) results.shift();
   const text = wrap(v.text, iw);
-  while (text.length > space(n) && text.length > 1) text.pop();
+  while (text.length > space(results.length) && text.length > 1) text.pop();
   const rows = [{ text: `Turn ${v.turn}`, right: hullText(v) }, { text: '' }];
   for (const t of text) rows.push({ text: t });
   rows.push({ text: '' });
-  for (const l of v.lines.slice(-n)) rows.push({ text: l, dim: true });
-  if (n) rows.push({ text: '' });
+  for (const l of results) rows.push({ text: l, dim: true });
+  if (results.length) rows.push({ text: '' });
   return rows.concat(tail);
 }
 
