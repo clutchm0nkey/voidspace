@@ -157,11 +157,55 @@ function selftestChecks() {
   assert(run() === run(), 'the same captain making the same choices gets the same results');
   const kn = setup('derelict');
   assert(knownAnomalies(kn.game).some((a) => a.name === 'Test derelict'), 'knownAnomalies lists the detected anomaly of this system');
+
+  // --- unforced checks match their shown chance: 3000 seeded checks at one difficulty
+  const rgSetup = setup('wreckage', { danger: 2 });
+  const rg = rgSetup.game;
+  rg.g.system.anomalies = rg.g.system.anomalies.filter((x) => x.id !== rgSetup.a.id);
+  delete rg.knowledge.anomalies[rgSetup.a.id];
+  let passes = 0, shownChance = null;
+  for (let i = 0; i < 3000; i++) {
+    const a = { id: `U${i}.A1`, name: 'Rate', category: 'wreckage', x: 5, y: 5, nearId: null, danger: 2,
+      faintness: 0, seed: 500000 + i, trap: false, resolved: null, reward: FRESH_REWARD() };
+    rg.g.system.anomalies.push(a);
+    rg.knowledge.anomalies[a.id] = 'detected';
+    rg.ship.hull = 100;
+    startEncounter(rg);
+    if (shownChance === null) shownChance = checkInfo(rg, rg.encounter, shown(rg)[0]).chance;
+    choose(rg, 1);
+    passes += rg.encounter.lines.some((l) => l.includes('Spin matched')) ? 1 : 0;
+    rg.g.system.anomalies.pop();
+    delete rg.knowledge.anomalies[a.id];
+  }
+  const observed = Math.round(passes / 30) / 100 * 100;
+  assert(Math.abs(observed - shownChance) <= 4,
+    `unforced checks match the shown chance: ${observed}% observed vs ${shownChance}% shown over 3000 seeded checks`);
+
+  // --- end 'resolved' without loot still resolves the anomaly for every captain
+  const dl = setup('distress');
+  startEncounter(dl.game);
+  choose(dl.game, labelAt(dl.game, 'Answer and approach'), () => 1);
+  choose(dl.game, labelAt(dl.game, 'Leave them'), () => 1);
+  assert(dl.a.resolved && investigateInfo(dl.game).reason === 'Already resolved by Capt. Tester.',
+    "'Leave them' resolves the anomaly without loot and I refuses it afterwards");
+
+  // --- death mid-result: the damage kills before the loot, so nothing is looted or resolved
+  const rd = setup('resource', { danger: 2 });
+  rd.game.ship.hull = 5;
+  startEncounter(rd.game);
+  choose(rd.game, 2, force(rd.game, false));
+  assert(rd.game.over && rd.game.encounter === null && rd.a.resolved === null && rd.game.ship.credits === 400 &&
+    captainOf(rd.game).death.cause.includes(rd.a.name),
+    'death mid-result ends the captain without looting or resolving the anomaly');
 }
 
-// The seeded enemy hit draw of a forced-roll turn: with a forced check roll the attack draw is
-// the first draw of the turn's rng (seed ^ captain x 7919 ^ turn x 104729 ^ choice x 31).
-const hitDraw = (seed, cap, turn, n) => mulberry32((seed ^ cap * 7919 ^ turn * 104729 ^ n * 31) >>> 0)();
+// The seeded enemy hit draw of a turn: the check roll is the rng's first draw (forced or not)
+// and the attack the second, from seed ^ captain x 7919 ^ turn x 104729 ^ choice x 31.
+const hitDraw = (seed, cap, turn, n) => {
+  const r = mulberry32((seed ^ cap * 7919 ^ turn * 104729 ^ n * 31) >>> 0);
+  r();
+  return r();
+};
 
 function selftestFights() {
   // --- Fight removes enemy hits; winning applies the script's win result (loot all)
@@ -185,23 +229,26 @@ function selftestFights() {
   assert(f2.game.encounter.absorbBonus === 0.2 && !shown(f2.game).some((c) => c.label === 'Divert power to shields'),
     'Divert power raises absorb by 0.2 and is not offered again');
 
-  // --- Evasive halves the damage of this turn's enemy hit: same seed, same turn, evade vs no evade
+  // --- Evasive halves the damage of this turn's enemy hit only: same seed, same turn, evade
+  // vs no evade, and the turn after a successful evade the enemy is back to 60% and full damage
   let seed = 0;
-  for (let s = 1; s <= 999 && !seed; s++) if (hitDraw(s, 1, 2, 2) < 0.3) seed = s;
-  assert(seed > 0, 'found an anomaly seed whose turn-2 enemy draw hits under both 0.6 and 0.3');
+  for (let s = 1; s <= 999 && !seed; s++) if (hitDraw(s, 1, 2, 2) < 0.3 && hitDraw(s, 1, 3, 1) < 0.6) seed = s;
+  assert(seed > 0, 'found an anomaly seed whose turn-2 draw hits under 0.3 and turn-3 draw under 0.6');
   const ev = setup('combat', { seed });
   startEncounter(ev.game);
   choose(ev.game, 2, () => 1);
   const hullBefore = ev.game.ship.hull;
   choose(ev.game, 2, force(ev.game, true));
   const evaded = hullBefore - ev.game.ship.hull;
+  choose(ev.game, 1, force(ev.game, true));
+  const afterEvade = hullBefore - ev.game.ship.hull - evaded;
   const noEv = setup('combat', { seed });
   startEncounter(noEv.game);
   choose(noEv.game, 2, () => 1);
   const hull2 = noEv.game.ship.hull;
   choose(noEv.game, 2, force(noEv.game, false));
-  assert(evaded === 6.5 && hull2 - noEv.game.ship.hull === 13,
-    `a successful evade halves the enemy hit (${evaded} vs ${hull2 - noEv.game.ship.hull})`);
+  assert(evaded === 6.5 && afterEvade === 13 && hull2 - noEv.game.ship.hull === 13,
+    `a successful evade halves this turn's hit (${evaded} vs ${hull2 - noEv.game.ship.hull}) and lasts one attack (next: ${afterEvade})`);
 
   // --- Escape ends the fight without loot and leaves the anomaly unresolved
   const f3 = setup('combat');
@@ -253,13 +300,14 @@ function selftestLoot() {
 
   // --- loot 'half' floors every amount and keeps every other module (one damaged in the breach)
   const half = setup('wreckage', { reward: { credits: 101, data: 41, shiftFuel: 3, materials: { salvage: 3 },
-    modules: [{ id: 'deflector', level: 1 }, { id: 'aux_tank', level: 2 }], charts: false } });
+    modules: [{ id: 'deflector', level: 1 }, { id: 'aux_tank', level: 2 }, { id: 'fuel_scoop', level: 1 }], charts: false } });
   startEncounter(half.game);
   play(half.game, [[1, true], [1, false]]);
   const h = half.game.ship;
   assert(h.credits === 450 && h.surveyValue === 20 && h.shiftFuel === 1 && h.materials.salvage === 1 &&
-    h.cargo.filter((m) => m.id === 'deflector').length === 2 && h.cargo.filter((m) => m.id === 'aux_tank').length === 0,
-    'loot half floors every amount and keeps every other module');
+    h.cargo.filter((m) => m.id === 'deflector').length === 2 && h.cargo.filter((m) => m.id === 'fuel_scoop').length === 1 &&
+    h.cargo.filter((m) => m.id === 'aux_tank').length === 0 && half.game.log.some((l) => l.msg.includes('1 module(s) (damaged')), 
+    'loot half floors every amount and keeps every other module (indices 0, 2, ...), saying how many were lost');
 }
 
 // --- a 100-seed sweep finds an alien, derelict or historical anomaly holding a Shift Drive,

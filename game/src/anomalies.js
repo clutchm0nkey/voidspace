@@ -84,6 +84,7 @@ function startEncounter(game) {
 function applyDamage(game, enc, amount, cause) {
   const a = anomalyOf(game, enc);
   game.ship.hull = Math.max(0, round1(game.ship.hull - amount));
+  enc.lines.push(`> Hull -${amount} (${game.ship.hull}/${game.ship.maxHull}).`);
   log(game, `Hull ${game.ship.hull}/${game.ship.maxHull}.`, S.byellow);
   if (game.ship.hull > 0) return;
   captainLost(game, `${cause} at ${a.name}`);
@@ -99,13 +100,19 @@ function enemyAttack(game, enc, rng) {
   const dmg = round1(e.attack * (1 - totalAbsorb(game, enc)) * (evade ? 0.5 : 1));
   enc.lines.push(`> The ${e.name} hits you for ${dmg}.`);
   applyDamage(game, enc, dmg, `Destroyed by the ${e.name}`);
+  enc.evade = false;
 }
 
 // Run one result: log, flag, damage, goto, fight, chance sub-roll, trap branch, drive
-// damage, loot and end. Chance rolls come from the same rng as the check that led here.
+// damage, loot and end. Chance rolls come from the same rng as the check that led here. The
+// damage multiplier comes from the scene the choice was made in, and a result stops once the
+// captain dies mid-result (no loot or resolve for a dead captain).
 function applyResult(game, enc, res, rng) {
   if (!res) return;
   const a = anomalyOf(game, enc);
+  const mods = sceneOf(game, enc).mods || {};
+  let mult = 1;
+  for (const f of Object.keys(mods)) if (enc.flags[f]) mult *= mods[f].damageMult;
   if (res.log) enc.lines.push('> ' + res.log);
   if (res.flag) enc.flags[res.flag] = true;
   if (res.goto) enc.scene = res.goto;
@@ -117,15 +124,13 @@ function applyResult(game, enc, res, rng) {
   if (res.ifTrap) applyResult(game, enc, a.trap ? res.ifTrap.yes : res.ifTrap.no, rng);
   if (res.freeAttack && enc.enemy) enemyAttack(game, enc, rng);
   if (res.drive && game.ship.slots.shift && !game.ship.slots.shift.damaged) game.ship.slots.shift.damaged = true;
-  const mods = sceneOf(game, enc).mods || {};
-  let mult = 1;
-  for (const f of Object.keys(mods)) if (enc.flags[f]) mult *= mods[f].damageMult;
   if (res.damage) {
     const unit = (4 + 3 * a.danger) * (1 - totalAbsorb(game, enc));
     applyDamage(game, enc, round1(res.damage * unit * mult), 'Hull breach');
+    if (game.over || !game.encounter) return;
   }
   if (res.loot) doLoot(game, enc, res.loot, res.extraData || 0);
-  if (res.end) { enc.done = true; enc.outcome = res.end; }
+  if (res.end) { enc.done = true; enc.outcome = res.end; if (res.end === 'resolved') resolveAnomaly(game, enc); }
   if (res.loot && !enc.enemy) enc.done = true;
 }
 
@@ -133,7 +138,9 @@ function applyResult(game, enc, res, rng) {
 // ended (win, escape or death).
 function fightTurn(game, enc, choice, rng, rollFn, n) {
   const info = checkInfo(game, enc, choice);
-  const pass = info.pass(rollFn ? rollFn(n) : rng());
+  const draw = rng();
+  const roll = rollFn ? rollFn(n) : 1 + Math.floor(draw * 100);
+  const pass = info.pass(roll);
   const e = enc.enemy;
   if (choice.act === 'hit') {
     if (!pass) enc.lines.push('> Your shot goes wide.');
@@ -166,15 +173,26 @@ function choose(game, n, rollFn) {
   if (enc.enemy) fightTurn(game, enc, choice, rng, rollFn, n);
   else {
     const info = checkInfo(game, enc, choice);
-    const pass = choice.check ? info.pass(rollFn ? rollFn(n) : rng()) : true;
+    const draw = rng();
+    const roll = rollFn ? rollFn(n) : 1 + Math.floor(draw * 100);
+    const pass = choice.check ? info.pass(roll) : true;
     applyResult(game, enc, pass ? choice.onSuccess : choice.onFail, rng);
   }
-  enc.turn++;
+  if (game.encounter) enc.turn++;
 }
 
-// Grant the anomaly's stored reward ('all', or 'half' with every amount floored, one module
-// damaged in the breach and every other module kept). Anything that does not fit is lost and
-// the log says so. Marks the anomaly resolved for every captain, writes history, asks a save.
+// Mark the anomaly resolved for every captain: the history entry and the save request. Loot
+// and end: 'resolved' both go through here, and never write the history twice.
+function resolveAnomaly(game, enc) {
+  const a = anomalyOf(game, enc);
+  if (a.resolved) return;
+  a.resolved = { by: game.captainId, time: game.universe.time };
+  history(game.universe, 'salvage', `Capt. ${captainOf(game).name} salvaged ${a.name} in ${findSector(game.universe.world.galaxy, game.systemId).name}.`, game.captainId);
+  game.pending.dockSave = true;
+}
+
+// Grant the anomaly's stored reward ('all', or 'half' with every amount floored, keeping every
+// other module - indices 0, 2, 4, ...). Anything that does not fit is lost and the log says so.
 function doLoot(game, enc, mode, extraData) {
   const a = anomalyOf(game, enc), ship = game.ship, r = a.reward, half = mode === 'half', lost = [];
   const st = shipStats(ship);
@@ -187,27 +205,25 @@ function doLoot(game, enc, mode, extraData) {
   if (gotFuel < wantFuel) lost.push(`${wantFuel - gotFuel} Shift Fuel (tank full)`);
   let held = Object.values(ship.materials).reduce((s, v) => s + v, 0);
   let matLost = 0;
+  const gained = [];
   for (const id of Object.keys(r.materials)) {
-    let add = half ? Math.floor(r.materials[id] / 2) : r.materials[id];
+    const add = half ? Math.floor(r.materials[id] / 2) : r.materials[id];
     const room = Math.max(0, MATERIALS_HOLD - held - matLost);
     const got = Math.min(add, room);
-    if (got > 0) ship.materials[id] = (ship.materials[id] || 0) + got;
+    if (got > 0) { ship.materials[id] = (ship.materials[id] || 0) + got; gained.push(`${got} ${RESOURCES[id].name}`); }
     matLost += add - got;
   }
   if (matLost > 0) lost.push(`${matLost} units of materials (hold full)`);
-  const mods = half && r.modules.length ? r.modules.slice(0, -1) : r.modules;
+  const mods = half ? r.modules.filter((_, i) => i % 2 === 0) : r.modules;
   for (const m of mods) ship.cargo.push({ id: m.id, level: m.level, on: true });
-  if (mods.length < r.modules.length) lost.push('1 module (damaged in the breach)');
+  if (mods.length < r.modules.length) lost.push(`${r.modules.length - mods.length} module(s) (damaged in the breach)`);
   if (r.charts) {
     const gal = game.universe.world.galaxy, here = findSector(gal, game.systemId);
     for (const s of gal.sectors) if (Math.max(Math.abs(s.x - here.x), Math.abs(s.y - here.y)) <= 2) chartSector(game, s.id);
   }
-  const mats = Object.entries(ship.materials).filter(([id]) => r.materials[id]).map(([id, v]) => `${v} ${RESOURCES[id].name}`).join(', ');
-  log(game, `Salvage aboard: ${half ? Math.floor(r.credits / 2) : r.credits}cr, ${data} data, ${gotFuel} Shift Fuel${mats ? ', ' + mats : ''}, ${mods.length} module(s)${r.charts ? ', charts of nearby sectors' : ''}.`, S.bgreen);
+  log(game, `Salvage aboard: ${half ? Math.floor(r.credits / 2) : r.credits}cr, ${data} data, ${gotFuel} Shift Fuel${gained.length ? ', ' + gained.join(', ') : ''}, ${mods.length} module(s)${r.charts ? ', charts of nearby sectors' : ''}.`, S.bgreen);
   if (lost.length) log(game, `Lost for lack of room: ${lost.join(', ')}.`, S.byellow);
-  a.resolved = { by: game.captainId, time: game.universe.time };
-  history(game.universe, 'salvage', `Capt. ${captainOf(game).name} salvaged ${a.name} in ${findSector(game.universe.world.galaxy, game.systemId).name}.`, game.captainId);
-  game.pending.dockSave = true;
+  resolveAnomaly(game, enc);
 }
 
 // What the encounter window (step 4) draws: title, danger, turn, hull, scene text with {name}
